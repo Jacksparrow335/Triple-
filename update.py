@@ -1,4 +1,4 @@
-import json, math, os, time, urllib.request
+import csv, io, json, math, os, time, urllib.request
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -16,14 +16,31 @@ def get(path):
                 raise
             time.sleep(5)
 
-games, stats_g = {}, {}
+games, stats_g, anciens = {}, {}, {}
+ids_equipe = {}
+xg = {}
+try:
+    url = "https://moneypuck.com/moneypuck/playerData/seasonSummary/2026/regular/skaters.csv"
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Triple-perso"}), timeout=60) as r:
+        for l in csv.DictReader(io.StringIO(r.read().decode("utf-8"))):
+            if l["situation"] == "all":
+                xg[int(l["playerId"])] = (float(l["I_F_xGoals"]), float(l["I_F_goals"]), int(float(l["games_played"])))
+except Exception as e:
+    print("xG indisponibles :", e)
 for t in TEAMS:
     for g in get(f"club-schedule-season/{t}/now")["games"]:
         if g["gameType"] == 2:  # saison régulière
             games[g["id"]] = g
     try:
+        for g in get(f"club-schedule-season/{t}/20252026")["games"]:
+            if g["gameType"] in (2, 3):
+                anciens[g["id"]] = g
+    except Exception:
+        pass
+    try:
         for x in get(f"club-stats/{t}/now")["goalies"]:
             stats_g[x["playerId"]] = x
+            ids_equipe.setdefault(t, set()).add(x["playerId"])
     except Exception:
         pass
     time.sleep(0.5)
@@ -87,6 +104,38 @@ def detail(t, g, passes):
                        "sv10": round(100 * arrets / tirs, 1) if tirs else None,
                        "sv": round(100 * saison["savePercentage"], 1) if saison.get("savePercentage") else None,
                        "mj": saison.get("gamesPlayed")})
+    for f, p in ((f, p) for f in fiches for p in compo.get("goalies", []) if f["nom"] == p.get("name", {}).get("default", "?")):
+        lignes = []
+        for x, r in zip(passes[-10:], recents):
+            for q in r[0].get("goalies", []):
+                if q.get("playerId") == p.get("playerId") and q.get("shotsAgainst"):
+                    lignes.append((x["gameDate"][5:], side(x, t)[3], q.get("saves", 0), q["shotsAgainst"]))
+        f["matchs"] = [f"{d} c. {adv} : {a} arrêts sur {n}" for d, adv, a, n in lignes[-5:]][::-1]
+        f["moy"] = moyenne([l[2] for l in lignes])
+    buteurs = []
+    for p in compo.get("forwards", []) + compo.get("defense", []):
+        i = p.get("playerId")
+        m = [q for r in recents for k in ("forwards", "defense") for q in r[0].get(k, []) if q.get("playerId") == i]
+        if not m:
+            continue
+        tirs = sum(q.get("sog", q.get("shots", 0)) for q in m) / len(m)
+        buts = sum(q.get("goals", 0) for q in m)
+        x = xg.get(i)
+        base = 0.3 * tirs * 0.105 + 0.2 * buts / len(m)
+        base += 0.5 * (x[0] / x[2] if x and x[2] else tirs * 0.105)
+        buteurs.append({"nom": p.get("name", {}).get("default", "?"), "chance": round(100 * (1 - math.exp(-base))),
+                        "buts": buts, "n": len(m), "tirs": round(tirs, 1),
+                        "xg": round(x[0], 1) if x else None, "reels": int(x[1]) if x else None,
+                        "retard": bool(x and x[0] - x[1] >= 1.5)})
+    buteurs = sorted(buteurs, key=lambda b: -b["chance"])[:6]
+    meilleur = max((v for v in stats_g.values() if v.get("playerId") in ids_equipe.get(t, ()) and v.get("gamesPlayed", 0) >= 8),
+                   key=lambda v: v.get("savePercentage", 0), default=None)
+    alerte = None
+    if meilleur:
+        nom = meilleur.get("lastName", {}).get("default", "?")
+        c = next((f["chance"] for f in fiches if f["nom"].endswith(nom)), 0)
+        if c < 50:
+            alerte = f"Attention : {nom}, meilleur % d'arrêts de l'équipe, risque de ne pas jouer (chance estimée {c} %)."
     total = sum(f["poids"] for f in fiches)
     connu = any(f["sur"] for f in fiches)
     for f in fiches:
@@ -95,7 +144,7 @@ def detail(t, g, passes):
     joueurs = {}
     for k in ("forwards", "defense"):
         joueurs[k] = [f'{p.get("sweaterNumber", "")} {p.get("name", {}).get("default", "?")}' for p in sorted(compo.get(k, []), key=lambda p: p.get("toi", ""), reverse=True)]
-    return {"fiches": fiches, "compo": joueurs, "officielle": compo is actuel and bool(actuel),
+    return {"buteurs": buteurs, "alerte": alerte, "fiches": fiches, "compo": joueurs, "officielle": compo is actuel and bool(actuel),
             "tp": moyenne([r[1] for r in recents]), "tc": moyenne([r[2] for r in recents])}
 
 def fiche(t, g, home):
@@ -109,8 +158,24 @@ matchs = []
 for g in avenir:
     h, a = g["homeTeam"]["abbrev"], g["awayTeam"]["abbrev"]
     heure = datetime.fromisoformat(g["startTimeUTC"].replace("Z", "+00:00")).astimezone(ZoneInfo("Europe/Paris"))
-    duels = [f'{x["gameDate"]} : {x["homeTeam"]["abbrev"]} {x["homeTeam"].get("score", 0)}-{x["awayTeam"].get("score", 0)} {x["awayTeam"]["abbrev"]}'
-             for x in joues if {x["homeTeam"]["abbrev"], x["awayTeam"]["abbrev"]} == {h, a}]
+    duels = []
+    tous = [x for x in anciens.values() if x["gameState"] in ("OFF", "FINAL")] + joues
+    for x in sorted(tous, key=lambda x: x["gameDate"], reverse=True):
+        if {x["homeTeam"]["abbrev"], x["awayTeam"]["abbrev"]} != {h, a}:
+            continue
+        b = box(x["id"])
+        marqueurs = []
+        for c in ("homeTeam", "awayTeam"):
+            for k in ("forwards", "defense"):
+                for p in b.get("playerByGameStats", {}).get(c, {}).get(k, []):
+                    if p.get("goals"):
+                        nb = f' x{p["goals"]}' if p["goals"] > 1 else ""
+                        marqueurs.append(f'{p.get("name", {}).get("default", "?")} ({b.get(c, {}).get("abbrev", "")}){nb}')
+        duels.append({"date": x["gameDate"], "ancien": x["id"] in anciens,
+                      "score": f'{x["homeTeam"]["abbrev"]} {x["homeTeam"].get("score", 0)} - {x["awayTeam"].get("score", 0)} {x["awayTeam"]["abbrev"]}',
+                      "buteurs": ", ".join(marqueurs)})
+        if len(duels) == 6:
+            break
     matchs.append({"quand": heure.strftime("%d/%m %H:%M"), "h": fiche(h, g, True), "a": fiche(a, g, False), "duels": duels})
 
 def proba(x, y):
@@ -141,17 +206,19 @@ PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <style>:root{color-scheme:light dark}body{font:16px/1.4 system-ui;max-width:440px;margin:auto;padding:14px}
 h1{border-bottom:5px solid #c8283c}select,input{width:100%;box-sizing:border-box;font-size:16px;padding:9px}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid #8886;padding:6px 3px;text-align:left}
-.rep{border:2px solid #8886;border-radius:8px;padding:10px;margin:10px 0}.oui{border-color:#1a9a5c}
+.rep{border:2px solid #8886;border-radius:8px;padding:10px;margin:10px 0}.oui{border-color:#1a9a5c}.al{color:#e0455a;font-weight:700}.vieux{border-style:dashed;border-color:#d99a1e}
 .g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}</style></head><body>
 <h1>Triplé NHL</h1><p>Mis à jour le __MAJ__ (heure de Paris)</p><p><b>__TEST__</b></p><select id="m"></select><div id="d"></div>
-<p><small>Estimations non testées, jamais des certitudes. Les buts incluent prolongation et tirs au but. Blessés non pris en compte. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.</small></p>
+<p><small>Estimations non testées, jamais des certitudes. Les buts incluent prolongation et tirs au but. Blessés non pris en compte. Expected goals : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.</small></p>
 <script>
 const M=__DATA__;const $=i=>document.getElementById(i);
 const s=(x,k)=>x?String(x[k]).replace('.',','):'-';
 const bilan=x=>x?x.v+' V sur '+x.n:'-';
 $('m').innerHTML=M.map((m,i)=>`<option value="${i}">${m.quand} : ${m.h.nom} - ${m.a.nom}</option>`).join('');
 function pois(l){const p=[Math.exp(-l)];for(let i=1;i<=20;i++)p[i]=p[i-1]*l/i;return p}
-const gk=(t,o)=>`<h3>Gardiens ${t.nom}</h3><p>En face : ${o.nom}, ${s(o,'tp')} tirs cadrés par match</p>`+t.fiches.map(f=>`<div class="rep ${f.sur?'oui':''}"><b>${f.nom} : ${f.sur?'titulaire annoncé':f.chance+' % de chance'}</b><br>${f.titul} titularisations sur les 10 derniers<br>Arrêts : ${s(f,'sv10')} % (récent), ${s(f,'sv')} % (saison, ${f.mj??'-'} matchs)</div>`).join('');
+const gk=(t,o)=>`<h3>Gardiens ${t.nom}</h3>${t.alerte?`<p class="al">${t.alerte}</p>`:''}<p>En face : ${o.nom}, ${s(o,'tp')} tirs cadrés par match</p>`+t.fiches.map(f=>`<div class="rep ${f.sur?'oui':''}"><b>${f.nom} : ${f.sur?'titulaire annoncé':f.chance+' % de chance'}</b><br><b>${s(f,'moy')} arrêts par match</b> (10 derniers)<br><small>${f.matchs.join('<br>')||'Pas joué récemment'}</small></div>`).join('');
+const but=t=>`<h3>Buteurs à tenter ${t.nom}</h3>`+t.buteurs.map(b=>`<div class="rep"><b>${b.nom} : ${b.chance} %</b> (cote juste ${(100/b.chance).toFixed(2)})<br>${b.buts} buts sur ${b.n} matchs, ${b.tirs} tirs cadrés par match<br>${b.xg===null?'Expected goals indisponibles':`Saison : ${b.reels} buts pour ${b.xg} attendus`}${b.retard?' <span class="al">sous ses buts attendus</span>':''}</div>`).join('');
+const face=d=>d.map(x=>`<div class="rep ${x.ancien?'vieux':''}"><small>${x.date}${x.ancien?' · SAISON PASSÉE':''}</small><br><b>${x.score}</b><br><small>${x.buteurs}</small></div>`).join('')||'<p>Aucune rencontre trouvée</p>';
 const compo=t=>`<h3>${t.officielle?'Compo publiée':'Compo probable'} ${t.nom}</h3><p><small>${t.officielle?'':'Joueurs du dernier match, '}classés par temps de jeu (ce ne sont pas les lignes).</small></p><div class="g">${t.compo.forwards.map(n=>`<span>${n}</span>`).join('')}</div><p><b>Défense</b></p><div class="g">${t.compo.defense.map(n=>`<span>${n}</span>`).join('')}</div>`;
 function voir(){
 const m=M[$('m').value];if(!m){$('d').textContent='Aucun match dans les 7 prochains jours.';return}
@@ -167,8 +234,8 @@ ${l('Buts encaissés, saison',s(h.saison,'bc'),s(a.saison,'bc'))}
 ${l('Sur ce terrain',bilan(h.lieu),bilan(a.lieu))}
 ${l('Tirs tentés cadrés, 10 derniers',s(h,'tp'),s(a,'tp'))}
 ${l('Tirs concédés, 10 derniers',s(h,'tc'),s(a,'tc'))}</table>
-${gk(h,a)}${gk(a,h)}${compo(h)}${compo(a)}
-<h3>Confrontations cette saison</h3><p>${m.duels.join('<br>')||'Aucune'}</p>
+${gk(h,a)}${gk(a,h)}${but(h)}${but(a)}${compo(h)}${compo(a)}
+<h3>Face-à-face</h3>${face(m.duels)}
 <h3>Cotes 1 N 2 (60 minutes)</h3><div class="g"><input id="c0" inputmode="decimal" placeholder="${h.nom}"><input id="c1" inputmode="decimal" placeholder="Nul"><input id="c2" inputmode="decimal" placeholder="${a.nom}"></div><div id="r"></div>`;
 const calc=()=>{
 if(!h.saison||!a.saison)return;
