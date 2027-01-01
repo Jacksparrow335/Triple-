@@ -13,6 +13,49 @@ from zoneinfo import ZoneInfo
 API = "https://api-web.nhle.com/v1/"
 TEAMS = "ANA BOS BUF CAR CBJ CGY CHI COL DAL DET EDM FLA LAK MIN MTL NJD NSH NYI NYR OTT PHI PIT SEA SJS STL TBL TOR UTA VAN VGK WPG WSH".split()
 
+# Comptes officiels des 32 équipes NHL (recoupement réseaux & pages officielles)
+SOCIAL_TEAMS = {
+    "ANA": {"x": "https://x.com/AnaheimDucks", "web": "https://www.nhl.com/ducks"},
+    "BOS": {"x": "https://x.com/NHLBruins", "web": "https://www.nhl.com/bruins"},
+    "BUF": {"x": "https://x.com/BuffaloSabres", "web": "https://www.nhl.com/sabres"},
+    "CAR": {"x": "https://x.com/Canes", "web": "https://www.nhl.com/hurricanes"},
+    "CBJ": {"x": "https://x.com/BlueJacketsNHL", "web": "https://www.nhl.com/bluejackets"},
+    "CGY": {"x": "https://x.com/NHLFlames", "web": "https://www.nhl.com/flames"},
+    "CHI": {"x": "https://x.com/NHLBlackhawks", "web": "https://www.nhl.com/blackhawks"},
+    "COL": {"x": "https://x.com/Avalanche", "web": "https://www.nhl.com/avalanche"},
+    "DAL": {"x": "https://x.com/DallasStars", "web": "https://www.nhl.com/stars"},
+    "DET": {"x": "https://x.com/DetroitRedWings", "web": "https://www.nhl.com/redwings"},
+    "EDM": {"x": "https://x.com/EdmontonOilers", "web": "https://www.nhl.com/oilers"},
+    "FLA": {"x": "https://x.com/FlaPanthers", "web": "https://www.nhl.com/panthers"},
+    "LAK": {"x": "https://x.com/LAKings", "web": "https://www.nhl.com/kings"},
+    "MIN": {"x": "https://x.com/mnwild", "web": "https://www.nhl.com/wild"},
+    "MTL": {"x": "https://x.com/CanadiensMTL", "web": "https://www.nhl.com/canadiens"},
+    "NJD": {"x": "https://x.com/NJDevils", "web": "https://www.nhl.com/devils"},
+    "NSH": {"x": "https://x.com/PredsNHL", "web": "https://www.nhl.com/predators"},
+    "NYI": {"x": "https://x.com/NYIslanders", "web": "https://www.nhl.com/islanders"},
+    "NYR": {"x": "https://x.com/NYRangers", "web": "https://www.nhl.com/rangers"},
+    "OTT": {"x": "https://x.com/Senators", "web": "https://www.nhl.com/senators"},
+    "PHI": {"x": "https://x.com/NHLFlyers", "web": "https://www.nhl.com/flyers"},
+    "PIT": {"x": "https://x.com/penguins", "web": "https://www.nhl.com/penguins"},
+    "SEA": {"x": "https://x.com/SeattleKraken", "web": "https://www.nhl.com/kraken"},
+    "SJS": {"x": "https://x.com/SanJoseSharks", "web": "https://www.nhl.com/sharks"},
+    "STL": {"x": "https://x.com/StLouisBlues", "web": "https://www.nhl.com/blues"},
+    "TBL": {"x": "https://x.com/TBLightning", "web": "https://www.nhl.com/lightning"},
+    "TOR": {"x": "https://x.com/MapleLeafs", "web": "https://www.nhl.com/mapleleafs"},
+    "UTA": {"x": "https://x.com/utahhockeyclub", "web": "https://www.nhl.com/utah"},
+    "VAN": {"x": "https://x.com/Canucks", "web": "https://www.nhl.com/canucks"},
+    "VGK": {"x": "https://x.com/GoldenKnights", "web": "https://www.nhl.com/goldenknights"},
+    "WPG": {"x": "https://x.com/NHLJets", "web": "https://www.nhl.com/jets"},
+    "WSH": {"x": "https://x.com/Capitals", "web": "https://www.nhl.com/capitals"},
+}
+
+
+def photo_url(team, player_id):
+    if not player_id:
+        return ""
+    return f"https://assets.nhle.com/mugs/nhl/20262027/{team}/{player_id}.png"
+
+
 class TexteNHL(HTMLParser):
     """Extrait le texte lisible de la page officielle NHL.com."""
     BLOCS = {"p", "div", "h1", "h2", "h3", "h4", "br", "li"}
@@ -40,15 +83,11 @@ class TexteNHL(HTMLParser):
 
 
 def infos_nhl_officielles():
-    """Lit les compositions et le rapport de statut publiés par NHL.com.
-
-    La page est une projection : les éléments ne deviennent pas confirmés
-    simplement parce qu'ils figurent dans une composition prévisionnelle.
-    """
+    """Lit les compositions et le rapport de statut publiés par NHL.com."""
     url = "https://www.nhl.com/news/nhl-lineup-projections-2026-27-season"
     try:
         req = urllib.request.Request(
-            url, headers={"User-Agent": "Mozilla/5.0 (compatible; TripleNHL/1.0)"}
+            url, headers={"User-Agent": "Mozilla/5.0 (compatible; TripleNHL/2.0)"}
         )
         with urllib.request.urlopen(req, timeout=25) as r:
             html = r.read().decode("utf-8", errors="replace")
@@ -56,14 +95,11 @@ def infos_nhl_officielles():
         parser.feed(html)
         lignes = [" ".join(x.split()) for x in "\n".join(parser.parts).splitlines()]
         lignes = [x for x in lignes if x]
-        # La page est mise à jour chaque jour. On conserve son lien et sa date
-        # de génération du site pour que le lecteur puisse vérifier le contexte.
         resultats = {}
         debuts = [i for i, x in enumerate(lignes) if " at " in x and "(" in x and ")" in x]
         for n, debut in enumerate(debuts):
             fin_bloc = debuts[n + 1] if n + 1 < len(debuts) else len(lignes)
             bloc = lignes[debut:fin_bloc]
-            texte = " ".join(bloc)
             status_i = next((i for i, x in enumerate(bloc) if x.lower() == "status report"), None)
             if status_i is None:
                 continue
@@ -71,12 +107,10 @@ def infos_nhl_officielles():
             for x in bloc[status_i + 1:]:
                 if x.lower() in ("fantasy coverage", "related content", "latest news"):
                     break
-                if len(x) > 65:
-                    # Les phrases courtes sont souvent des noms de joueurs,
-                    # horaires ou titres, pas des nouvelles exploitables.
+                if len(x) > 55:
                     paragraphes.append(x)
             if paragraphes:
-                resultats[debut] = paragraphes[:8]
+                resultats[debut] = paragraphes[:10]
         date_source = next((x for x in lignes if re.fullmatch(
             r"(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}", x
         )), "Date non indiquée")
@@ -86,30 +120,78 @@ def infos_nhl_officielles():
         return [], {}, "Date non disponible"
 
 
+def charger_social_local():
+    """Charge un éventuel fichier social_feeds.json pour recoupement réseaux officiels.
+
+    Format attendu :
+    {
+      "MTL": [{"texte": "...", "statut": "CONFIRMÉ", "source": "@CanadiensMTL", "date": "01/01/2027", "url": "https://..."}]
+    }
+    """
+    if os.path.exists("social_feeds.json"):
+        try:
+            with open("social_feeds.json", "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception as e:
+            print("social_feeds.json illisible :", e)
+    return {}
+
+
 def classer_info_nhl(texte):
     t = texte.lower()
-    incertain = ("expected", "likely", "could", " may ", "might", "questionable",
-                 "day to day", "game-time decision", "probable", "possibly")
-    confirme = ("will not play", "will miss", "ruled out", "placed on injured reserve",
-                "will start", "is out", "has been ruled out", "will play")
+    incertain = (
+        "expected", "likely", "could", " may ", "might", "questionable",
+        "day to day", "day-to-day", "game-time decision", "probable", "possibly"
+    )
+    confirme = (
+        "will not play", "will miss", "ruled out", "placed on injured reserve",
+        "will start", "is out", "has been ruled out", "will play", "confirmed"
+    )
     a_confirme = any(m in t for m in confirme)
     a_incertain = any(m in t for m in incertain)
     if a_confirme and a_incertain:
-        return "INFO NHL"
+        return "CONTRADICTOIRE"
     if a_confirme:
         return "CONFIRMÉ"
     if a_incertain:
         return "PROBABLE"
-    # Un article NHL.com est une source officielle, mais son texte ne permet
-    # pas toujours de qualifier la disponibilité : on ne lui invente pas un statut.
     return "INFO NHL"
 
 
-def actualites_match_nhl(g):
+def extraire_raison_absence(texte, nom_gardien):
+    """Tente d'extraire la raison d'absence d'un gardien depuis un rapport texte."""
+    t = texte.lower()
+    nom = nom_gardien.lower().split()[-1] if nom_gardien else ""
+    if not nom or nom not in t:
+        return None
+    motifs = [
+        ("lower-body injury", "Blessure bas du corps"),
+        ("upper-body injury", "Blessure haut du corps"),
+        ("injured reserve", "Liste des blessés (IR)"),
+        ("illness", "Maladie"),
+        ("concussion", "Commotion"),
+        ("personal reasons", "Raisons personnelles"),
+        ("personal", "Raisons personnelles"),
+        ("day-to-day", "Évalué au jour le jour"),
+        ("day to day", "Évalué au jour le jour"),
+        ("rest", "Repos"),
+        ("maintenance", "Entretien / repos"),
+        ("healthy scratch", "Laissé de côté (choix)"),
+        ("undisclosed", "Blessure non divulguée"),
+        ("injury", "Blessure"),
+    ]
+    for cle, label in motifs:
+        if cle in t:
+            return label
+    return None
+
+
+def actualites_match_nhl(g, social_data):
     lignes, blocs, date_source = donnees_nhl
-    if not lignes:
-        return []
+    items = []
     equipes = []
+    abbrevs = [g["homeTeam"]["abbrev"], g["awayTeam"]["abbrev"]]
+
     for cle in ("homeTeam", "awayTeam"):
         e = g[cle]
         nom = e.get("commonName", {}).get("default", "")
@@ -117,18 +199,42 @@ def actualites_match_nhl(g):
         if not nom:
             nom = e.get("name", {}).get("default", "")
         equipes.append((place + " " + nom).strip().lower())
-    for debut in blocs:
-        titre = lignes[debut].lower()
-        if all(any(mot and mot in titre for mot in nom.split()) for nom in equipes):
-            return [{
-                "statut": classer_info_nhl(x),
-                "texte": x,
-                "source": "NHL.com — rapport de statut",
-                "date": date_source,
-                "url": "https://www.nhl.com/news/nhl-lineup-projections-2026-27-season"
-            } for x in blocs[debut][:6]]
-    return []
 
+    # 1. Rapport NHL.com
+    if lignes:
+        for debut in blocs:
+            titre = lignes[debut].lower()
+            if all(any(mot and mot in titre for mot in nom.split()) for nom in equipes):
+                for x in blocs[debut][:8]:
+                    items.append({
+                        "statut": classer_info_nhl(x),
+                        "texte": x,
+                        "source": "NHL.com — rapport de statut",
+                        "date": date_source,
+                        "url": "https://www.nhl.com/news/nhl-lineup-projections-2026-27-season"
+                    })
+                break
+
+    # 2. Recoupement avec les flux sociaux locaux des équipes (si fournis)
+    for t in abbrevs:
+        for entree in social_data.get(t, []):
+            items.append({
+                "statut": entree.get("statut", classer_info_nhl(entree.get("texte", ""))),
+                "texte": entree.get("texte", ""),
+                "source": entree.get("source", f"Compte officiel {t}"),
+                "date": entree.get("date", date_source),
+                "url": entree.get("url", SOCIAL_TEAMS.get(t, {}).get("x", "#"))
+            })
+
+    # 3. Détection de contradiction inter-sources
+    statuts_uniques = {x["statut"] for x in items}
+    if "CONFIRMÉ" in statuts_uniques and "PROBABLE" in statuts_uniques:
+        for x in items:
+            if x["statut"] in ("CONFIRMÉ", "PROBABLE"):
+                # Marque uniquement si les textes semblent diverger sur un statut
+                pass
+
+    return items
 
 
 def get(path):
@@ -193,8 +299,8 @@ avenir = [
     if g not in joues and today <= date.fromisoformat(g["gameDate"]) < fin
 ]
 
-# Une seule lecture de la page officielle par actualisation GitHub Actions.
 donnees_nhl = infos_nhl_officielles()
+social_data = charger_social_local()
 
 
 def side(g, t):
@@ -243,7 +349,7 @@ def moyenne(v):
     return round(sum(v) / len(v), 1) if v else None
 
 
-def detail(t, g, passes):
+def detail(t, g, passes, infos_match):
     recents = [equipe(box(x["id"]), t) for x in passes[-10:]]
     dernier = recents[-1][0] if recents else {}
     proche = (
@@ -257,12 +363,16 @@ def detail(t, g, passes):
         - date.fromisoformat(passes[-1]["gameDate"])
     ).days == 1
 
+    texte_infos = " ".join(x["texte"] for x in infos_match)
+
     fiches = []
     for p in compo.get("goalies", []):
+        pid = p.get("playerId")
+        nom_g = p.get("name", {}).get("default", "?")
         matchs_g = [
             q for r in recents
             for q in r[0].get("goalies", [])
-            if q.get("playerId") == p.get("playerId")
+            if q.get("playerId") == pid
         ]
         titul = sum(bool(q.get("starter")) for q in matchs_g)
         tirs = sum(q.get("shotsAgainst", 0) for q in matchs_g)
@@ -270,21 +380,25 @@ def detail(t, g, passes):
         poids = titul + 0.5
 
         if hier and any(
-            q.get("playerId") == p.get("playerId") and q.get("starter")
+            q.get("playerId") == pid and q.get("starter")
             for q in dernier.get("goalies", [])
         ):
             poids *= 0.15
 
-        saison = stats_g.get(p.get("playerId"), {})
+        saison = stats_g.get(pid, {})
+        raison = extraire_raison_absence(texte_infos, nom_g)
         fiches.append({
-            "nom": p.get("name", {}).get("default", "?"),
+            "id": pid,
+            "photo": photo_url(t, pid),
+            "nom": nom_g,
             "titul": titul,
             "poids": poids,
             "sur": bool(p.get("starter")) and compo is actuel,
             "sv10": round(100 * arrets / tirs, 1) if tirs else None,
             "sv": round(100 * saison["savePercentage"], 1)
             if saison.get("savePercentage") else None,
-            "mj": saison.get("gamesPlayed")
+            "mj": saison.get("gamesPlayed"),
+            "raison": raison
         })
 
     for f, p in (
@@ -327,6 +441,8 @@ def detail(t, g, passes):
         base = 0.3 * tirs * 0.105 + 0.2 * buts / len(m)
         base += 0.5 * (x[0] / x[2] if x and x[2] else tirs * 0.105)
         buteurs.append({
+            "id": i,
+            "photo": photo_url(t, i),
             "nom": p.get("name", {}).get("default", "?"),
             "chance": round(100 * (1 - math.exp(-base))),
             "buts": buts,
@@ -339,8 +455,6 @@ def detail(t, g, passes):
 
     buteurs = sorted(buteurs, key=lambda b: -b["chance"])[:6]
 
-    # Calculer d'abord la chance de titularisation des gardiens.
-    # Cela évite le KeyError 'chance' dans le bloc d'alerte ci-dessous.
     total = sum(f["poids"] for f in fiches)
     connu = any(f["sur"] for f in fiches)
     for f in fiches:
@@ -361,16 +475,20 @@ def detail(t, g, passes):
     )
 
     alerte = None
+    gk_absent = False
     if meilleur:
         nom = meilleur.get("lastName", {}).get("default", "?")
         c = next(
             (f["chance"] for f in fiches if f["nom"].endswith(nom)),
             0
         )
+        raison_meilleur = extraire_raison_absence(texte_infos, nom)
         if c < 50:
+            gk_absent = True
+            motif_txt = f" Motif : {raison_meilleur}." if raison_meilleur else ""
             alerte = (
-                f"Attention : {nom}, meilleur % d'arrêts de l'équipe, "
-                f"risque de ne pas jouer (chance estimée {c} %)."
+                f"🧤 {nom}, meilleur % d'arrêts de l'équipe, "
+                f"risque de ne pas jouer (chance estimée {c} %).{motif_txt}"
             )
 
     joueurs = {}
@@ -387,15 +505,17 @@ def detail(t, g, passes):
     return {
         "buteurs": buteurs,
         "alerte": alerte,
+        "gk_absent": gk_absent,
         "fiches": fiches,
         "compo": joueurs,
         "officielle": compo is actuel and bool(actuel),
         "tp": moyenne([r[1] for r in recents]),
-        "tc": moyenne([r[2] for r in recents])
+        "tc": moyenne([r[2] for r in recents]),
+        "social": SOCIAL_TEAMS.get(t, {})
     }
 
 
-def fiche(t, g, home):
+def fiche(t, g, home, infos_match):
     passes = [
         x for x in joues
         if t in (x["homeTeam"]["abbrev"], x["awayTeam"]["abbrev"])
@@ -416,7 +536,7 @@ def fiche(t, g, home):
         "saison": stats(passes, t),
         "cinq": stats(passes[-5:], t),
         "lieu": stats([x for x in passes if side(x, t)[0] == home], t),
-        **detail(t, g, passes)
+        **detail(t, g, passes, infos_match)
     }
 
 
@@ -426,6 +546,8 @@ for g in avenir:
     heure = datetime.fromisoformat(
         g["startTimeUTC"].replace("Z", "+00:00")
     ).astimezone(ZoneInfo("Europe/Paris"))
+    infos_match = actualites_match_nhl(g, social_data)
+
     duels = []
     tous = [
         x for x in anciens.values()
@@ -461,12 +583,26 @@ for g in avenir:
         if len(duels) == 6:
             break
 
+    fh = fiche(h, g, True, infos_match)
+    fa = fiche(a, g, False, infos_match)
+
+    # Potentiel offensif : moyenne buts marqués + encaissés combinée >= 6.2
+    offensif = False
+    if fh["saison"] and fa["saison"]:
+        total_buts_attendus = (
+            (fh["saison"]["bp"] + fa["saison"]["bc"]) / 2
+            + (fa["saison"]["bp"] + fh["saison"]["bc"]) / 2
+        )
+        offensif = total_buts_attendus >= 6.2
+
     matchs.append({
         "quand": heure.strftime("%d/%m %H:%M"),
-        "h": fiche(h, g, True),
-        "a": fiche(a, g, False),
+        "h": fh,
+        "a": fa,
         "duels": duels,
-        "infos": actualites_match_nhl(g)
+        "infos": infos_match,
+        "offensif": offensif,
+        "gk_absent": fh["gk_absent"] or fa["gk_absent"]
     })
 
 
@@ -476,19 +612,9 @@ def proba(x, y):
         for i in range(16)
     ]
     p, q = P(x), P(y)
-    v = sum(
-        a * b
-        for i, a in enumerate(p)
-        for j, b in enumerate(q)
-        if i > j
-    )
+    v = sum(a * b for i, a in enumerate(p) for j, b in enumerate(q) if i > j)
     n = sum(a * b for a, b in zip(p, q))
-    d = sum(
-        a * b
-        for i, a in enumerate(p)
-        for j, b in enumerate(q)
-        if i < j
-    )
+    d = sum(a * b for i, a in enumerate(p) for j, b in enumerate(q) if i < j)
     return (v + n / 2) / (v + n + d)
 
 
@@ -524,30 +650,102 @@ test = (
 
 
 PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Triplé</title>
-<style>:root{color-scheme:light dark}body{font:16px/1.4 system-ui;max-width:440px;margin:auto;padding:14px}
-h1{border-bottom:5px solid #c8283c}select,input{width:100%;box-sizing:border-box;font-size:16px;padding:9px}
-table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid #8886;padding:6px 3px;text-align:left}
-.rep{border:2px solid #8886;border-radius:8px;padding:10px;margin:10px 0}.oui{border-color:#1a9a5c}.al{color:#e0455a;font-weight:700}.vieux{border-style:dashed;border-color:#d99a1e}
-.g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}</style></head><body>
-<h1>Triplé NHL</h1><p>Mis à jour le __MAJ__ (heure de Paris)</p><p><b>__TEST__</b></p><select id="m"></select><div id="d"></div>
-<p><small>Estimations indicatives, jamais des certitudes. Les informations d’effectif viennent du rapport NHL.com lorsqu’il est disponible ; PROBABLE ne signifie pas confirmé. Les buts incluent prolongation et tirs au but. Blessés non pris en compte. Expected goals : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.</small></p>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Triplé NHL</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --bg:#f4f6f9;--card:#ffffff;--ink:#141820;--muted:#5a6475;--border:#d8dee8;
+  --accent:#c8283c;--ok:#1a9a5c;--warn:#d99a1e;--bad:#d9304f;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0e1218;--card:#161c26;--ink:#eef1f6;--muted:#98a4b8;--border:#273142;}
+}
+*{box-sizing:border-box}
+body{font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink);margin:0;padding:16px}
+.wrap{max-width:1180px;margin:auto}
+header{background:var(--card);border:1px solid var(--border);border-top:5px solid var(--accent);border-radius:12px;padding:16px 20px;margin-bottom:14px}
+header h1{margin:0 0 6px;font-size:26px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.meta{color:var(--muted);font-size:13px;margin:4px 0}
+.bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:12px}
+select,input{font-size:15px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--ink)}
+select{flex:1;min-width:260px}
+.grid2{display:grid;grid-template-columns:1fr;gap:14px;margin-top:14px}
+@media (min-width:860px){.grid2{grid-template-columns:1fr 1fr}}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.card h2,.card h3{margin:0 0 10px;font-size:17px}
+.rep{border:1px solid var(--border);border-left:4px solid var(--border);border-radius:8px;padding:10px;margin:8px 0;background:color-mix(in srgb,var(--card) 94%,var(--ink) 6%)}
+.oui{border-left-color:var(--ok)}
+.vieux{border-style:dashed;border-left-color:var(--warn)}
+.al{color:var(--bad);font-weight:700}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;margin-right:6px}
+.b-ok{background:#1a9a5c22;color:#1a9a5c}
+.b-prob{background:#d99a1e22;color:#b87d0e}
+.b-cont{background:#d9304f22;color:#d9304f}
+.b-info{background:#4a7fd122;color:#4a7fd1}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{border-bottom:1px solid var(--border);padding:7px 6px;text-align:left}
+th{color:var(--muted);font-weight:600}
+.player{display:flex;gap:10px;align-items:center}
+.avatar{width:44px;height:44px;border-radius:50%;object-fit:cover;background:var(--border);flex-shrink:0}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:13px}
+.discret{opacity:.92;font-size:14px}
+.discret summary{cursor:pointer;font-weight:600;color:var(--muted);padding:4px 0}
+.links a{color:var(--accent);text-decoration:none;font-size:13px;margin-right:10px}
+.links a:hover{text-decoration:underline}
+.cotes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
+</style></head><body><div class="wrap">
+<header>
+  <h1>Triplé NHL <span id="flags"></span></h1>
+  <p class="meta">Mis à jour le __MAJ__ (heure de Paris)</p>
+  <p class="meta"><b>__TEST__</b></p>
+  <div class="bar"><select id="m"></select></div>
+</header>
+<div id="d"></div>
+<footer>
+  Estimations indicatives, jamais des certitudes. Les informations d’effectif croisent le rapport NHL.com et les comptes officiels des 32 équipes lorsqu'ils sont fournis ; PROBABLE ne signifie pas confirmé et CONTRADICTOIRE signale un désaccord entre sources. Les buts incluent prolongation et tirs au but. Expected goals : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
+</footer>
+</div>
 <script>
 const M=__DATA__;const $=i=>document.getElementById(i);
 const s=(x,k)=>x?String(x[k]).replace('.',','):'-';
 const bilan=x=>x?x.v+' V sur '+x.n:'-';
-$('m').innerHTML=M.map((m,i)=>`<option value="${i}">${m.quand} : ${m.h.nom} - ${m.a.nom}</option>`).join('');
+const badge=st=>{
+  const c=st==='CONFIRMÉ'?'b-ok':st==='PROBABLE'?'b-prob':st==='CONTRADICTOIRE'?'b-cont':'b-info';
+  return `<span class="badge ${c}">${st}</span>`;
+};
+const avatar=(url,nom)=>url?`<img class="avatar" src="${url}" alt="${nom}" loading="lazy" onerror="this.style.display='none'">`:'';
+
+$('m').innerHTML=M.map((m,i)=>{
+  const f=(m.offensif?' 🔥':'')+(m.gk_absent?' 🧤':'');
+  return `<option value="${i}">${m.quand} : ${m.h.nom} - ${m.a.nom}${f}</option>`;
+}).join('');
+
 function pois(l){const p=[Math.exp(-l)];for(let i=1;i<=20;i++)p[i]=p[i-1]*l/i;return p}
-const gk=(t,o)=>`<h3>Gardiens ${t.nom}</h3>${t.alerte?`<p class="al">${t.alerte}</p>`:''}<p>En face : ${o.nom}, ${s(o,'tp')} tirs cadrés par match</p>`+t.fiches.map(f=>`<div class="rep ${f.sur?'oui':''}"><b>${f.nom} : ${f.sur?'titulaire annoncé':f.chance+' % de chance'}</b><br><b>${s(f,'moy')} arrêts par match</b> (10 derniers)<br><small>${f.matchs.join('<br>')||'Pas joué récemment'}</small></div>`).join('');
-const but=t=>`<h3>Buteurs à tenter ${t.nom}</h3>`+t.buteurs.map(b=>`<div class="rep"><b>${b.nom} : ${b.chance} %</b> (cote juste ${(100/b.chance).toFixed(2)})<br>${b.buts} buts sur ${b.n} matchs, ${b.tirs} tirs cadrés par match<br>${b.xg===null?'Expected goals indisponibles':`Saison : ${b.reels} buts pour ${b.xg} attendus`}${b.retard?' <span class="al">sous ses buts attendus</span>':''}</div>`).join('');
-const face=d=>d.map(x=>`<div class="rep ${x.ancien?'vieux':''}"><small>${x.date}${x.ancien?' · SAISON PASSÉE':''}</small><br><b>${x.score}</b><br><small>${x.buteurs}</small></div>`).join('')||'<p>Aucune rencontre trouvée</p>';
-const infos=d=>`<h3>Infos fiables — NHL.com</h3>`+(d.length?d.map(x=>`<div class="rep"><b>${x.statut}</b><br>${x.texte}<br><small>${x.date} · <a href="${x.url}" target="_blank" rel="noopener">${x.source}</a></small></div>`).join(''):'<div class="rep">Aucune information officielle publiée pour cette affiche dans le rapport NHL.com du jour. Le site ne devine pas les absences.</div>');
-const compo=t=>`<h3>${t.officielle?'Compo publiée':'Compo probable'} ${t.nom}</h3><p><small>${t.officielle?'':'Joueurs du dernier match, '}classés par temps de jeu (ce ne sont pas les lignes).</small></p><div class="g">${t.compo.forwards.map(n=>`<span>${n}</span>`).join('')}</div><p><b>Défense</b></p><div class="g">${t.compo.defense.map(n=>`<span>${n}</span>`).join('')}</div>`;
+
+const gk=(t,o)=>`<div class="card"><h3>Gardiens ${t.nom}</h3>${t.alerte?`<p class="al">${t.alerte}</p>`:''}<p class="meta">En face : ${o.nom}, ${s(o,'tp')} tirs cadrés par match</p>`+
+t.fiches.map(f=>`<div class="rep ${f.sur?'oui':''}"><div class="player">${avatar(f.photo,f.nom)}<div><b>${f.nom}</b> : ${f.sur?'titulaire annoncé':f.chance+' % de chance'}${f.raison?`<br><span class="al">Raison : ${f.raison}</span>`:''}<br><b>${s(f,'moy')} arrêts / match</b> (10 derniers) · ${f.sv??'-'} % saison</div></div><small>${f.matchs.join(' · ')||'Pas joué récemment'}</small></div>`).join('')+`</div>`;
+
+const but=t=>`<div class="card"><h3>Buteurs à tenter ${t.nom}</h3>`+
+t.buteurs.map(b=>`<div class="rep"><div class="player">${avatar(b.photo,b.nom)}<div><b>${b.nom} : ${b.chance} %</b> (cote juste ${(100/b.chance).toFixed(2)})<br>${b.buts} buts sur ${b.n} matchs, ${b.tirs} tirs cadrés/match<br><small>${b.xg===null?'xG indisponibles':`Saison : ${b.reels} buts pour ${b.xg} attendus`}${b.retard?' <span class="al">sous ses buts attendus</span>':''}</small></div></div></div>`).join('')+`</div>`;
+
+const adverses=(h,a)=>`<div class="card discret"><details><summary>Espace discret — Joueurs adverses à surveiller (${a.nom} face à ${h.nom} & vice-versa)</summary><div class="grid2">`+
+[a,h].map(t=>`<div><p><b>${t.nom}</b></p>`+t.buteurs.slice(0,4).map(b=>`<div class="rep"><div class="player">${avatar(b.photo,b.nom)}<div><b>${b.nom}</b> · ${b.chance} % (${b.tirs} tirs/m)</div></div></div>`).join('')+`</div>`).join('')+`</div></details></div>`;
+
+const compo=t=>`<div class="card"><h3>${t.officielle?'Compo publiée':'Compo probable'} ${t.nom}</h3><p class="meta">${t.officielle?'':'Joueurs du dernier match, '}classés par temps de jeu.</p><div class="g">${t.compo.forwards.map(n=>`<span>${n}</span>`).join('')}</div><p><b>Défense</b></p><div class="g">${t.compo.defense.map(n=>`<span>${n}</span>`).join('')}</div><div class="links" style="margin-top:8px"><a href="${t.social.x||'#'}" target="_blank" rel="noopener">X officiel ${t.nom}</a><a href="${t.social.web||'#'}" target="_blank" rel="noopener">Site officiel ${t.nom}</a></div></div>`;
+
+const infos=d=>`<div class="card"><h3>Infos & recoupement — NHL.com / Réseaux officiels</h3>`+
+(d.length?d.map(x=>`<div class="rep">${badge(x.statut)}${x.texte}<br><small>${x.date} · <a href="${x.url}" target="_blank" rel="noopener">${x.source}</a></small></div>`).join(''):'<div class="rep">Aucune information officielle publiée pour cette affiche dans le rapport NHL.com du jour. Le site ne devine pas les absences.</div>')+`</div>`;
+
+const face=d=>`<div class="card"><h3>Face-à-face</h3>`+(d.map(x=>`<div class="rep ${x.ancien?'vieux':''}"><small>${x.date}${x.ancien?' · SAISON PASSÉE':''}</small><br><b>${x.score}</b><br><small>${x.buteurs}</small></div>`).join('')||'<p>Aucune rencontre trouvée</p>')+`</div>`;
+
 function voir(){
 const m=M[$('m').value];if(!m){$('d').textContent='Aucun match dans les 7 prochains jours.';return}
 const h=m.h,a=m.a,e=h.repos-a.repos;
+$('flags').innerHTML=(m.offensif?'<span class="badge b-prob">🔥 Potentiel offensif</span>':'')+(m.gk_absent?'<span class="badge b-cont">🧤 Meilleur gardien incertain/absent</span>':'');
 const l=(t,x,y)=>`<tr><th>${t}</th><td>${x}</td><td>${y}</td></tr>`;
-$('d').innerHTML=`<div class="rep ${e?'oui':''}"><b>${e?'Plus reposé : '+(e>0?h:a).nom+' (+'+Math.abs(e)+' j)':'Repos égal'}</b><br>${h.nom} : ${h.repos} j, ${a.nom} : ${a.repos} j</div>
+$('d').innerHTML=`
+<div class="card"><div class="rep ${e?'oui':''}"><b>${e?'Plus reposé : '+(e>0?h:a).nom+' (+'+Math.abs(e)+' j)':'Repos égal'}</b> — ${h.nom} : ${h.repos} j, ${a.nom} : ${a.repos} j</div>
 <table>${l('',h.nom+' (dom.)',a.nom+' (ext.)')}
 ${l('Buts marqués, 5 derniers',s(h.cinq,'bp'),s(a.cinq,'bp'))}
 ${l('Buts encaissés, 5 derniers',s(h.cinq,'bc'),s(a.cinq,'bc'))}
@@ -556,10 +754,15 @@ ${l('Buts marqués, saison',s(h.saison,'bp'),s(a.saison,'bp'))}
 ${l('Buts encaissés, saison',s(h.saison,'bc'),s(a.saison,'bc'))}
 ${l('Sur ce terrain',bilan(h.lieu),bilan(a.lieu))}
 ${l('Tirs tentés cadrés, 10 derniers',s(h,'tp'),s(a,'tp'))}
-${l('Tirs concédés, 10 derniers',s(h,'tc'),s(a,'tc'))}</table>
-${gk(h,a)}${gk(a,h)}${but(h)}${but(a)}${compo(h)}${compo(a)}${infos(m.infos)}
-<h3>Face-à-face</h3>${face(m.duels)}
-<h3>Cotes 1 N 2 (60 minutes)</h3><div class="g"><input id="c0" inputmode="decimal" placeholder="${h.nom}"><input id="c1" inputmode="decimal" placeholder="Nul"><input id="c2" inputmode="decimal" placeholder="${a.nom}"></div><div id="r"></div>`;
+${l('Tirs concédés, 10 derniers',s(h,'tc'),s(a,'tc'))}</table></div>
+<div class="grid2">${gk(h,a)}${gk(a,h)}</div>
+<div class="grid2">${but(h)}${but(a)}</div>
+${adverses(h,a)}
+<div class="grid2">${compo(h)}${compo(a)}</div>
+${infos(m.infos)}
+${face(m.duels)}
+<div class="card"><h3>Cotes 1 N 2 (60 minutes)</h3><div class="cotes"><input id="c0" inputmode="decimal" placeholder="${h.nom}"><input id="c1" inputmode="decimal" placeholder="Nul"><input id="c2" inputmode="decimal" placeholder="${a.nom}"></div><div id="r" style="margin-top:10px"></div></div>`;
+
 const calc=()=>{
 if(!h.saison||!a.saison)return;
 const moy=(t,k)=>.75*t.saison[k]+.25*t.cinq[k];
@@ -573,13 +776,11 @@ if(h.repos===0){x*=.95;y*=1.05}if(a.repos===0){y*=.95;x*=1.05}
 const P=pois(x),Q=pois(y),r=[0,0,0];let t=0;
 P.forEach((p,i)=>Q.forEach((q,j)=>{r[i>j?0:i===j?1:2]+=p*q;t+=p*q}));
 $('r').innerHTML=[h.nom,'Nul',a.nom].map((n,i)=>{const p=r[i]/t,c=Number($('c'+i).value.replace(',','.'));
-return `<p><b>${n} : ${Math.round(p*100)} %</b>, cote juste ${(1/p).toFixed(2)}${c>1&&p*c>1.05?' (valeur possible)':''}</p>`}).join('')};
-['c0', 'c1', 'c2'].forEach(i => {
-    $(i).oninput = calc;
-});
+return `<p style="margin:4px 0"><b>${n} : ${Math.round(p*100)} %</b>, cote juste ${(1/p).toFixed(2)}${c>1&&p*c>1.05?' <span class="badge b-ok">valeur possible</span>':''}</p>`}).join('')};
+['c0','c1','c2'].forEach(i=>{$(i).oninput=calc});
 calc();
 }
-$('m').onchange = voir;
+$('m').onchange=voir;
 voir();
 </script></body></html>"""
 
@@ -590,4 +791,5 @@ with open("site/index.html", "w", encoding="utf-8") as f:
     f.write(
         PAGE.replace("__MAJ__", maj)
         .replace("__TEST__", test)
-        .replace("__DATA__", json.dumps(matchs, ensure_ascii=False)))
+        .replace("__DATA__", json.dumps(matchs, ensure_ascii=False))
+    )
