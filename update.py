@@ -6,6 +6,7 @@ import os
 import re
 import time
 import urllib.request
+from urllib.parse import quote
 from html.parser import HTMLParser
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -13,7 +14,6 @@ from zoneinfo import ZoneInfo
 API = "https://api-web.nhle.com/v1/"
 TEAMS = "ANA BOS BUF CAR CBJ CGY CHI COL DAL DET EDM FLA LAK MIN MTL NJD NSH NYI NYR OTT PHI PIT SEA SJS STL TBL TOR UTA VAN VGK WPG WSH".split()
 
-# Comptes officiels des 32 équipes NHL (recoupement réseaux & pages officielles)
 SOCIAL_TEAMS = {
     "ANA": {"x": "https://x.com/AnaheimDucks", "web": "https://www.nhl.com/ducks"},
     "BOS": {"x": "https://x.com/NHLBruins", "web": "https://www.nhl.com/bruins"},
@@ -121,13 +121,6 @@ def infos_nhl_officielles():
 
 
 def charger_social_local():
-    """Charge un éventuel fichier social_feeds.json pour recoupement réseaux officiels.
-
-    Format attendu :
-    {
-      "MTL": [{"texte": "...", "statut": "CONFIRMÉ", "source": "@CanadiensMTL", "date": "01/01/2027", "url": "https://..."}]
-    }
-    """
     if os.path.exists("social_feeds.json"):
         try:
             with open("social_feeds.json", "r", encoding="utf-8") as f:
@@ -158,12 +151,32 @@ def classer_info_nhl(texte):
     return "INFO NHL"
 
 
+def traduire_fr(texte):
+    """Traduit une phrase anglaise NHL.com en français (repli propre si échec)."""
+    if not texte:
+        return texte
+    try:
+        url = (
+            "https://translate.googleapis.com/translate_a/single"
+            "?client=gtx&sl=en&tl=fr&dt=t&q=" + quote(texte)
+        )
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            data = json.load(r)
+        return "".join(seg[0] for seg in data[0] if seg[0])
+    except Exception:
+        return texte
+
+
 def extraire_raison_absence(texte, nom_gardien):
-    """Tente d'extraire la raison d'absence d'un gardien depuis un rapport texte."""
-    t = texte.lower()
-    nom = nom_gardien.lower().split()[-1] if nom_gardien else ""
-    if not nom or nom not in t:
+    """Extrait la raison d'absence d'un gardien uniquement si son nom et le motif
+    figurent dans la MÊME phrase (évite de contaminer les autres gardiens)."""
+    if not texte or not nom_gardien:
         return None
+    nom = nom_gardien.lower().split()[-1]
+    if len(nom) < 3:
+        return None
+
     motifs = [
         ("lower-body injury", "Blessure bas du corps"),
         ("upper-body injury", "Blessure haut du corps"),
@@ -174,15 +187,20 @@ def extraire_raison_absence(texte, nom_gardien):
         ("personal", "Raisons personnelles"),
         ("day-to-day", "Évalué au jour le jour"),
         ("day to day", "Évalué au jour le jour"),
-        ("rest", "Repos"),
         ("maintenance", "Entretien / repos"),
         ("healthy scratch", "Laissé de côté (choix)"),
         ("undisclosed", "Blessure non divulguée"),
+        ("rest", "Repos"),
         ("injury", "Blessure"),
     ]
-    for cle, label in motifs:
-        if cle in t:
-            return label
+
+    phrases = re.split(r"(?<=[.!?])\s+|\n+", texte)
+    for phrase in phrases:
+        p = phrase.lower()
+        if re.search(rf"\b{re.escape(nom)}\b", p):
+            for cle, label in motifs:
+                if cle in p:
+                    return label
     return None
 
 
@@ -200,7 +218,6 @@ def actualites_match_nhl(g, social_data):
             nom = e.get("name", {}).get("default", "")
         equipes.append((place + " " + nom).strip().lower())
 
-    # 1. Rapport NHL.com
     if lignes:
         for debut in blocs:
             titre = lignes[debut].lower()
@@ -208,31 +225,27 @@ def actualites_match_nhl(g, social_data):
                 for x in blocs[debut][:8]:
                     items.append({
                         "statut": classer_info_nhl(x),
-                        "texte": x,
+                        "texte": traduire_fr(x),
+                        "texte_en": x,
                         "source": "NHL.com — rapport de statut",
                         "date": date_source,
                         "url": "https://www.nhl.com/news/nhl-lineup-projections-2026-27-season"
                     })
                 break
 
-    # 2. Recoupement avec les flux sociaux locaux des équipes (si fournis)
     for t in abbrevs:
         for entree in social_data.get(t, []):
+            txt = entree.get("texte", "")
+            if txt.startswith("Référentiel officiel"):
+                continue
             items.append({
-                "statut": entree.get("statut", classer_info_nhl(entree.get("texte", ""))),
-                "texte": entree.get("texte", ""),
+                "statut": entree.get("statut", classer_info_nhl(txt)),
+                "texte": txt,
+                "texte_en": txt,
                 "source": entree.get("source", f"Compte officiel {t}"),
                 "date": entree.get("date", date_source),
                 "url": entree.get("url", SOCIAL_TEAMS.get(t, {}).get("x", "#"))
             })
-
-    # 3. Détection de contradiction inter-sources
-    statuts_uniques = {x["statut"] for x in items}
-    if "CONFIRMÉ" in statuts_uniques and "PROBABLE" in statuts_uniques:
-        for x in items:
-            if x["statut"] in ("CONFIRMÉ", "PROBABLE"):
-                # Marque uniquement si les textes semblent diverger sur un statut
-                pass
 
     return items
 
@@ -271,7 +284,7 @@ except Exception as e:
 
 for t in TEAMS:
     for g in get(f"club-schedule-season/{t}/now")["games"]:
-        if g["gameType"] == 2:  # saison régulière
+        if g["gameType"] == 2:
             games[g["id"]] = g
 
     try:
@@ -363,7 +376,7 @@ def detail(t, g, passes, infos_match):
         - date.fromisoformat(passes[-1]["gameDate"])
     ).days == 1
 
-    texte_infos = " ".join(x["texte"] for x in infos_match)
+    texte_infos = "\n".join(x.get("texte_en", x["texte"]) for x in infos_match)
 
     fiches = []
     for p in compo.get("goalies", []):
@@ -586,7 +599,6 @@ for g in avenir:
     fh = fiche(h, g, True, infos_match)
     fa = fiche(a, g, False, infos_match)
 
-    # Potentiel offensif : moyenne buts marqués + encaissés combinée >= 6.2
     offensif = False
     if fh["saison"] and fa["saison"]:
         total_buts_attendus = (
