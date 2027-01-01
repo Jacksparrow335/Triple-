@@ -1,0 +1,288 @@
+{
+  "ANA": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Anaheim Ducks — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@AnaheimDucks / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/ducks",
+      "x_url": "https://x.com/AnaheimDucks"
+    }
+  ],
+  "BOS": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Boston Bruins — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@NHLBruins / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/bruins",
+      "x_url": "https://x.com/NHLBruins"
+    }
+  ],
+  "BUF": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Buffalo Sabres — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@BuffaloSabres / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/sabres",
+      "x_url": "https://x.com/BuffaloSabres"
+    }
+  ],
+  "CAR": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Carolina Hurricanes — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@Canes / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/hurricanes",
+      "x_url": "https://x.com/Canes"
+    }
+  ],
+  "CBJ": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Columbus Blue Jackets — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@BlueJacketsNHL / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/bluejackets",
+      "x_url": "https://x.com/BlueJacketsNHL"
+    }
+  ],
+  "CGY": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Calgary Flames — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@NHLFlames / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/flames",
+      "x_url": "https://x.com/NHLFlames"
+    }
+  ],
+  "CHI": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Chicago Blackhawks — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@NHLBlackhawks / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/blackhawks",
+      "x_url": "https://x.com/NHLBlackhawks"
+    }
+  ],
+  "COL": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Colorado Avalanche — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@Avalanche / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/avalanche",
+      "x_url": "https://x.com/Avalanche"
+    }
+  ],
+  "DAL": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Dallas Stars — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@DallasStars / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/stars",
+      "x_url": "https://x.com/DallasStars"
+    }
+  ],
+  "DET": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Detroit Red Wings — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@DetroitRedWings / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/redwings",
+      "x_url": "https://x.com/DetroitRedWings"
+    }
+  ],
+  "EDM": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Edmonton Oilers — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@EdmontonOilers / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/oilers",
+      "x_url": "https://x.com/EdmontonOilers"
+    }
+  ],
+  "FLA": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Florida Panthers — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@FlaPanthers / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/panthers",
+      "x_url": "https://x.com/FlaPanthers"
+    }
+  ],
+  "LAK": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Los Angeles Kings — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@LAKings / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/kings",
+      "x_url": "https://x.com/LAKings"
+    }
+  ],
+  "MIN": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Minnesota Wild — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@mnwild / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/wild",
+      "x_url": "https://x.com/mnwild"
+    }
+  ],
+  "MTL": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Montréal Canadiens — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@CanadiensMTL / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/canadiens",
+      "x_url": "https://x.com/CanadiensMTL"
+    }
+  ],
+  "NJD": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel New Jersey Devils — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@NJDevils / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/devils",
+      "x_url": "https://x.com/NJDevils"
+    }
+  ],
+  "NSH": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Nashville Predators — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@PredsNHL / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/predators",
+      "x_url": "https://x.com/PredsNHL"
+    }
+  ],
+  "NYI": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel New York Islanders — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@NYIslanders / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/islanders",
+      "x_url": "https://x.com/NYIslanders"
+    }
+  ],
+  "NYR": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel New York Rangers — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@NYRangers / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/rangers",
+      "x_url": "https://x.com/NYRangers"
+    }
+  ],
+  "OTT": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Ottawa Senators — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@Senators / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/senators",
+      "x_url": "https://x.com/Senators"
+    }
+  ],
+  "PHI": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Philadelphia Flyers — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@NHLFlyers / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/flyers",
+      "x_url": "https://x.com/NHLFlyers"
+    }
+  ],
+  "PIT": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Pittsburgh Penguins — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@penguins / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/penguins",
+      "x_url": "https://x.com/penguins"
+    }
+  ],
+  "SEA": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Seattle Kraken — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@SeattleKraken / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/kraken",
+      "x_url": "https://x.com/SeattleKraken"
+    }
+  ],
+  "SJS": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel San Jose Sharks — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@SanJoseSharks / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/sharks",
+      "x_url": "https://x.com/SanJoseSharks"
+    }
+  ],
+  "STL": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel St. Louis Blues — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@StLouisBlues / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/blues",
+      "x_url": "https://x.com/StLouisBlues"
+    }
+  ],
+  "TBL": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Tampa Bay Lightning — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@TBLightning / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/lightning",
+      "x_url": "https://x.com/TBLightning"
+    }
+  ],
+  "TOR": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Toronto Maple Leafs — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@MapleLeafs / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/mapleleafs",
+      "x_url": "https://x.com/MapleLeafs"
+    }
+  ],
+  "UTA": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Utah Hockey Club — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@utahhockeyclub / NHL.com",
+      "date": "2027-01-01",
+      "url": "https://www.nhl.com/utah",
+      "x_url": "https://x.com/utahhockeyclub"
+    }
+  ],
+  "VAN": [
+    {
+      "statut": "INFO NHL",
+      "texte": "Référentiel officiel Vancouver Canucks — vérifier les annonces du jour (gardien partant et blessures).",
+      "source": "@Canucks / NHL.com",
+      "date": "2027-01-01",
+      "url": "
