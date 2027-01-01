@@ -49,6 +49,41 @@ SOCIAL_TEAMS = {
     "WSH": {"x": "https://x.com/Capitals", "web": "https://www.nhl.com/capitals"},
 }
 
+TEAM_NAMES = {
+    "ANA": ("anaheim", "ducks"),
+    "BOS": ("boston", "bruins"),
+    "BUF": ("buffalo", "sabres"),
+    "CAR": ("carolina", "hurricanes"),
+    "CBJ": ("columbus", "blue jackets"),
+    "CGY": ("calgary", "flames"),
+    "CHI": ("chicago", "blackhawks"),
+    "COL": ("colorado", "avalanche"),
+    "DAL": ("dallas", "stars"),
+    "DET": ("detroit", "red wings"),
+    "EDM": ("edmonton", "oilers"),
+    "FLA": ("florida", "panthers"),
+    "LAK": ("los angeles", "kings"),
+    "MIN": ("minnesota", "wild"),
+    "MTL": ("montreal", "montréal", "canadiens"),
+    "NJD": ("new jersey", "devils"),
+    "NSH": ("nashville", "predators"),
+    "NYI": ("islanders", "new york islanders"),
+    "NYR": ("rangers", "new york rangers"),
+    "OTT": ("ottawa", "senators"),
+    "PHI": ("philadelphia", "flyers"),
+    "PIT": ("pittsburgh", "penguins"),
+    "SEA": ("seattle", "kraken"),
+    "SJS": ("san jose", "sharks"),
+    "STL": ("st. louis", "blues"),
+    "TBL": ("tampa bay", "lightning"),
+    "TOR": ("toronto", "maple leafs"),
+    "UTA": ("utah", "mammoth", "hockey club"),
+    "VAN": ("vancouver", "canucks"),
+    "VGK": ("vegas", "golden knights"),
+    "WPG": ("winnipeg", "jets"),
+    "WSH": ("washington", "capitals"),
+}
+
 
 def photo_url(team, player_id):
     if not player_id:
@@ -168,22 +203,39 @@ def traduire_fr(texte):
         return texte
 
 
-def extraire_raison_absence(texte, nom_gardien):
-    """Extrait la raison d'absence d'un gardien uniquement si son nom et le motif
-    figurent dans la MÊME phrase (évite de contaminer les autres gardiens)."""
+def extraire_raison_absence(texte, nom_gardien, equipe_abbrev=None, prenom_complet=None):
+    """Extrait la raison d'absence d'un gardien en limitant les homonymes NHL.
+
+    1) Priorité au nom complet ("Prénom Nom") si connu.
+    2) Si seul le nom de famille apparaît dans la phrase, exige un indice
+       d'équipe ou de poste (goalie/goaltender/netminder/gardien/start/backup).
+    """
     if not texte or not nom_gardien:
         return None
-    nom = nom_gardien.lower().split()[-1]
-    if len(nom) < 3:
+
+    parts = nom_gardien.strip().lower().split()
+    nom_famille = parts[-1] if parts else ""
+    if len(nom_famille) < 3:
         return None
 
+    nom_complet = (prenom_complet or nom_gardien).strip().lower()
+    mots_equipe = TEAM_NAMES.get(equipe_abbrev or "", ())
+    mots_gardien = (
+        "goalie", "goaltender", "netminder", "gardien", "backup",
+        "crease", "will start", "expected to start", "starter"
+    )
+
     motifs = [
-        ("lower-body injury", "Blessure bas du corps"),
-        ("upper-body injury", "Blessure haut du corps"),
+        ("lower-body", "Blessure bas du corps"),
+        ("bas du corps", "Blessure bas du corps"),
+        ("upper-body", "Blessure haut du corps"),
+        ("haut du corps", "Blessure haut du corps"),
         ("injured reserve", "Liste des blessés (IR)"),
+        ("ltir", "Liste des blessés longue durée (LTIR)"),
         ("illness", "Maladie"),
+        ("maladie", "Maladie"),
         ("concussion", "Commotion"),
-        ("personal reasons", "Raisons personnelles"),
+        ("commotion", "Commotion"),
         ("personal", "Raisons personnelles"),
         ("day-to-day", "Évalué au jour le jour"),
         ("day to day", "Évalué au jour le jour"),
@@ -192,15 +244,26 @@ def extraire_raison_absence(texte, nom_gardien):
         ("undisclosed", "Blessure non divulguée"),
         ("rest", "Repos"),
         ("injury", "Blessure"),
+        ("blessure", "Blessure"),
     ]
 
     phrases = re.split(r"(?<=[.!?])\s+|\n+", texte)
     for phrase in phrases:
         p = phrase.lower()
-        if re.search(rf"\b{re.escape(nom)}\b", p):
-            for cle, label in motifs:
-                if cle in p:
-                    return label
+        match_complet = len(nom_complet.split()) >= 2 and nom_complet in p
+        match_famille = bool(re.search(rf"\b{re.escape(nom_famille)}\b", p))
+        if not (match_complet or match_famille):
+            continue
+
+        # Anti-homonyme : si on n'a que le nom de famille, on vérifie le contexte
+        if not match_complet:
+            ctx_ok = any(m in p for m in mots_gardien) or any(m in p for m in mots_equipe)
+            if not ctx_ok:
+                continue
+
+        for cle, label in motifs:
+            if cle in p:
+                return label
     return None
 
 
@@ -376,12 +439,22 @@ def detail(t, g, passes, infos_match):
         - date.fromisoformat(passes[-1]["gameDate"])
     ).days == 1
 
-    texte_infos = "\n".join(x.get("texte_en", x["texte"]) for x in infos_match)
+    # Texte élargi : infos du match (EN + FR) + ensemble des lignes NHL.com du jour
+    texte_match = "\n".join(
+        x.get("texte_en", "") + "\n" + x.get("texte", "")
+        for x in infos_match
+    )
+    texte_global_nhl = "\n".join(donnees_nhl[0]) if donnees_nhl[0] else ""
 
     fiches = []
     for p in compo.get("goalies", []):
         pid = p.get("playerId")
         nom_g = p.get("name", {}).get("default", "?")
+        saison = stats_g.get(pid, {})
+        prenom_s = saison.get("firstName", {}).get("default", "")
+        nom_s = saison.get("lastName", {}).get("default", "")
+        prenom_complet = f"{prenom_s} {nom_s}".strip() or None
+
         matchs_g = [
             q for r in recents
             for q in r[0].get("goalies", [])
@@ -398,8 +471,10 @@ def detail(t, g, passes, infos_match):
         ):
             poids *= 0.15
 
-        saison = stats_g.get(pid, {})
-        raison = extraire_raison_absence(texte_infos, nom_g)
+        raison = extraire_raison_absence(texte_match, nom_g, t, prenom_complet)
+        if not raison and texte_global_nhl:
+            raison = extraire_raison_absence(texte_global_nhl, nom_g, t, prenom_complet)
+
         fiches.append({
             "id": pid,
             "photo": photo_url(t, pid),
@@ -491,11 +566,15 @@ def detail(t, g, passes, infos_match):
     gk_absent = False
     if meilleur:
         nom = meilleur.get("lastName", {}).get("default", "?")
+        prenom = meilleur.get("firstName", {}).get("default", "")
+        complet = f"{prenom} {nom}".strip()
         c = next(
-            (f["chance"] for f in fiches if f["nom"].endswith(nom)),
-            0
+            (f["chance"] for f in fiches if f["id"] == meilleur.get("playerId")),
+            next((f["chance"] for f in fiches if f["nom"].endswith(nom)), 0)
         )
-        raison_meilleur = extraire_raison_absence(texte_infos, nom)
+        raison_meilleur = extraire_raison_absence(texte_match, nom, t, complet)
+        if not raison_meilleur and texte_global_nhl:
+            raison_meilleur = extraire_raison_absence(texte_global_nhl, nom, t, complet)
         if c < 50:
             gk_absent = True
             motif_txt = f" Motif : {raison_meilleur}." if raison_meilleur else ""
@@ -736,7 +815,7 @@ $('m').innerHTML=M.map((m,i)=>{
 function pois(l){const p=[Math.exp(-l)];for(let i=1;i<=20;i++)p[i]=p[i-1]*l/i;return p}
 
 const gk=(t,o)=>`<div class="card"><h3>Gardiens ${t.nom}</h3>${t.alerte?`<p class="al">${t.alerte}</p>`:''}<p class="meta">En face : ${o.nom}, ${s(o,'tp')} tirs cadrés par match</p>`+
-t.fiches.map(f=>`<div class="rep ${f.sur?'oui':''}"><div class="player">${avatar(f.photo,f.nom)}<div><b>${f.nom}</b> : ${f.sur?'titulaire annoncé':f.chance+' % de chance'}${f.raison?`<br><span class="al">Raison : ${f.raison}</span>`:''}<br><b>${s(f,'moy')} arrêts / match</b> (10 derniers) · ${f.sv??'-'} % saison</div></div><small>${f.matchs.join(' · ')||'Pas joué récemment'}</small></div>`).join('')+`</div>`;
+t.fiches.map(f=>`<div class="rep ${f.sur?'oui':''}"><div class="player">${avatar(f.photo,f.nom)}<div><b>${f.nom}</b> : ${f.sur?'titulaire annoncé':`<span class="meta">${f.chance} % de chance</span>`}${f.raison?`<br><span class="al">Raison : ${f.raison}</span>`:''}<br><b>${s(f,'moy')} arrêts / match</b> (10 derniers) · ${f.sv??'-'} % saison</div></div><small>${f.matchs.join(' · ')||'Pas joué récemment'}</small></div>`).join('')+`</div>`;
 
 const but=t=>`<div class="card"><h3>Buteurs à tenter ${t.nom}</h3>`+
 t.buteurs.map(b=>`<div class="rep"><div class="player">${avatar(b.photo,b.nom)}<div><b>${b.nom} : ${b.chance} %</b> (cote juste ${(100/b.chance).toFixed(2)})<br>${b.buts} buts sur ${b.n} matchs, ${b.tirs} tirs cadrés/match<br><small>${b.xg===null?'xG indisponibles':`Saison : ${b.reels} buts pour ${b.xg} attendus`}${b.retard?' <span class="al">sous ses buts attendus</span>':''}</small></div></div></div>`).join('')+`</div>`;
