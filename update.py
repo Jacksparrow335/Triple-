@@ -1,4 +1,4 @@
-import json, os, time, urllib.request
+import json, math, os, time, urllib.request
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -16,17 +16,16 @@ def get(path):
                 raise
             time.sleep(5)
 
-games, gardiens = {}, {}
+games, stats_g = {}, {}
 for t in TEAMS:
     for g in get(f"club-schedule-season/{t}/now")["games"]:
         if g["gameType"] == 2:  # saison régulière
             games[g["id"]] = g
     try:
-        liste = get(f"club-stats/{t}/now")["goalies"]
-        liste.sort(key=lambda x: -x.get("gamesStarted", 0))
-        gardiens[t] = [f'{x["lastName"]["default"]} : {x.get("gamesStarted", 0)} titul., {100 * x.get("savePercentage", 0):.1f} % arrêts' for x in liste[:2]]
+        for x in get(f"club-stats/{t}/now")["goalies"]:
+            stats_g[x["playerId"]] = x
     except Exception:
-        gardiens[t] = ["non disponible"]
+        pass
     time.sleep(0.5)
 
 games = sorted(games.values(), key=lambda g: g["startTimeUTC"])
@@ -48,12 +47,63 @@ def stats(liste, t):
             "bp": round(sum(x[1] for x in r) / len(r), 2),
             "bc": round(sum(x[2] for x in r) / len(r), 2)}
 
+cache = {}
+def box(i):
+    if i not in cache:
+        try:
+            cache[i] = get(f"gamecenter/{i}/boxscore")
+        except Exception:
+            cache[i] = {}
+        time.sleep(0.3)
+    return cache[i]
+
+def equipe(b, t):
+    c = "homeTeam" if b.get("homeTeam", {}).get("abbrev") == t else "awayTeam"
+    autre = "awayTeam" if c == "homeTeam" else "homeTeam"
+    return b.get("playerByGameStats", {}).get(c, {}), b.get(c, {}).get("sog"), b.get(autre, {}).get("sog")
+
+def moyenne(v):
+    v = [x for x in v if x is not None]
+    return round(sum(v) / len(v), 1) if v else None
+
+def detail(t, g, passes):
+    recents = [equipe(box(x["id"]), t) for x in passes[-10:]]
+    dernier = recents[-1][0] if recents else {}
+    proche = datetime.fromisoformat(g["startTimeUTC"].replace("Z", "+00:00")).timestamp() - time.time() < 5400
+    actuel = equipe(box(g["id"]), t)[0] if proche else {}
+    compo = actuel if actuel.get("forwards") else dernier
+    hier = passes and (date.fromisoformat(g["gameDate"]) - date.fromisoformat(passes[-1]["gameDate"])).days == 1
+    fiches = []
+    for p in compo.get("goalies", []):
+        matchs_g = [q for r in recents for q in r[0].get("goalies", []) if q.get("playerId") == p.get("playerId")]
+        titul = sum(bool(q.get("starter")) for q in matchs_g)
+        tirs = sum(q.get("shotsAgainst", 0) for q in matchs_g)
+        arrets = sum(q.get("saves", 0) for q in matchs_g)
+        poids = titul + 0.5
+        if hier and any(q.get("playerId") == p.get("playerId") and q.get("starter") for q in dernier.get("goalies", [])):
+            poids *= 0.15
+        saison = stats_g.get(p.get("playerId"), {})
+        fiches.append({"nom": p.get("name", {}).get("default", "?"), "titul": titul, "poids": poids, "sur": bool(p.get("starter")) and compo is actuel,
+                       "sv10": round(100 * arrets / tirs, 1) if tirs else None,
+                       "sv": round(100 * saison["savePercentage"], 1) if saison.get("savePercentage") else None,
+                       "mj": saison.get("gamesPlayed")})
+    total = sum(f["poids"] for f in fiches)
+    connu = any(f["sur"] for f in fiches)
+    for f in fiches:
+        f["chance"] = (100 if f["sur"] else 0) if connu else round(100 * f["poids"] / total)
+    fiches.sort(key=lambda f: -f["chance"])
+    joueurs = {}
+    for k in ("forwards", "defense"):
+        joueurs[k] = [f'{p.get("sweaterNumber", "")} {p.get("name", {}).get("default", "?")}' for p in sorted(compo.get(k, []), key=lambda p: p.get("toi", ""), reverse=True)]
+    return {"fiches": fiches, "compo": joueurs, "officielle": compo is actuel and bool(actuel),
+            "tp": moyenne([r[1] for r in recents]), "tc": moyenne([r[2] for r in recents])}
+
 def fiche(t, g, home):
     passes = [x for x in joues if t in (x["homeTeam"]["abbrev"], x["awayTeam"]["abbrev"])]
     avant = [x for x in games if t in (x["homeTeam"]["abbrev"], x["awayTeam"]["abbrev"]) and x["gameDate"] < g["gameDate"]]
     repos = (date.fromisoformat(g["gameDate"]) - date.fromisoformat(avant[-1]["gameDate"])).days - 1 if avant else 9
     return {"nom": t, "repos": repos, "saison": stats(passes, t), "cinq": stats(passes[-5:], t),
-            "lieu": stats([x for x in passes if side(x, t)[0] == home], t), "gardiens": gardiens[t]}
+            "lieu": stats([x for x in passes if side(x, t)[0] == home], t), **detail(t, g, passes)}
 
 matchs = []
 for g in avenir:
@@ -63,6 +113,29 @@ for g in avenir:
              for x in joues if {x["homeTeam"]["abbrev"], x["awayTeam"]["abbrev"]} == {h, a}]
     matchs.append({"quand": heure.strftime("%d/%m %H:%M"), "h": fiche(h, g, True), "a": fiche(a, g, False), "duels": duels})
 
+def proba(x, y):
+    P = lambda l: [math.exp(-l) * l ** i / math.factorial(i) for i in range(16)]
+    p, q = P(x), P(y)
+    v = sum(a * b for i, a in enumerate(p) for j, b in enumerate(q) if i > j)
+    n = sum(a * b for a, b in zip(p, q))
+    d = sum(a * b for i, a in enumerate(p) for j, b in enumerate(q) if i < j)
+    return (v + n / 2) / (v + n + d)
+
+hist, res = {}, []
+for g in joues:
+    h, a = g["homeTeam"]["abbrev"], g["awayTeam"]["abbrev"]
+    if len(hist.get(h, [])) >= 10 and len(hist.get(a, [])) >= 10:
+        m = lambda t, k: 0.75 * sum(r[k] for r in hist[t]) / len(hist[t]) + 0.25 * sum(r[k] for r in hist[t][-5:]) / 5
+        p = proba((m(h, 0) + m(a, 1)) / 2 * 1.05, (m(a, 0) + m(h, 1)) / 2 * 0.95)
+        gagne = g["homeTeam"].get("score", 0) > g["awayTeam"].get("score", 0)
+        res.append((max(p, 1 - p), (p >= 0.5) == gagne))
+    for t in (h, a):
+        _, bp, bc, _ = side(g, t)
+        hist.setdefault(t, []).append((bp, bc))
+forts = [ok for p, ok in res if p >= 0.6]
+pc = lambda v: f"{round(100 * sum(v) / len(v))} % ({len(v)} matchs)" if v else "pas assez de matchs"
+test = f"Test sur les matchs joués (buts seuls, sans gardiens ni tirs) : favori gagnant {pc([ok for _, ok in res])} ; favori annoncé à 60 % ou plus : {pc(forts)}."
+
 PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Triplé</title>
 <style>:root{color-scheme:light dark}body{font:16px/1.4 system-ui;max-width:440px;margin:auto;padding:14px}
@@ -70,7 +143,7 @@ h1{border-bottom:5px solid #c8283c}select,input{width:100%;box-sizing:border-box
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid #8886;padding:6px 3px;text-align:left}
 .rep{border:2px solid #8886;border-radius:8px;padding:10px;margin:10px 0}.oui{border-color:#1a9a5c}
 .g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}</style></head><body>
-<h1>Triplé NHL</h1><p>Mis à jour le __MAJ__ (heure de Paris)</p><select id="m"></select><div id="d"></div>
+<h1>Triplé NHL</h1><p>Mis à jour le __MAJ__ (heure de Paris)</p><p><b>__TEST__</b></p><select id="m"></select><div id="d"></div>
 <p><small>Estimations non testées, jamais des certitudes. Les buts incluent prolongation et tirs au but. Blessés non pris en compte. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.</small></p>
 <script>
 const M=__DATA__;const $=i=>document.getElementById(i);
@@ -78,6 +151,8 @@ const s=(x,k)=>x?String(x[k]).replace('.',','):'-';
 const bilan=x=>x?x.v+' V sur '+x.n:'-';
 $('m').innerHTML=M.map((m,i)=>`<option value="${i}">${m.quand} : ${m.h.nom} - ${m.a.nom}</option>`).join('');
 function pois(l){const p=[Math.exp(-l)];for(let i=1;i<=20;i++)p[i]=p[i-1]*l/i;return p}
+const gk=(t,o)=>`<h3>Gardiens ${t.nom}</h3><p>En face : ${o.nom}, ${s(o,'tp')} tirs cadrés par match</p>`+t.fiches.map(f=>`<div class="rep ${f.sur?'oui':''}"><b>${f.nom} : ${f.sur?'titulaire annoncé':f.chance+' % de chance'}</b><br>${f.titul} titularisations sur les 10 derniers<br>Arrêts : ${s(f,'sv10')} % (récent), ${s(f,'sv')} % (saison, ${f.mj??'-'} matchs)</div>`).join('');
+const compo=t=>`<h3>${t.officielle?'Compo publiée':'Compo probable'} ${t.nom}</h3><p><small>${t.officielle?'':'Joueurs du dernier match, '}classés par temps de jeu (ce ne sont pas les lignes).</small></p><div class="g">${t.compo.forwards.map(n=>`<span>${n}</span>`).join('')}</div><p><b>Défense</b></p><div class="g">${t.compo.defense.map(n=>`<span>${n}</span>`).join('')}</div>`;
 function voir(){
 const m=M[$('m').value];if(!m){$('d').textContent='Aucun match dans les 7 prochains jours.';return}
 const h=m.h,a=m.a,e=h.repos-a.repos;
@@ -90,13 +165,20 @@ ${l('5 derniers',bilan(h.cinq),bilan(a.cinq))}
 ${l('Buts marqués, saison',s(h.saison,'bp'),s(a.saison,'bp'))}
 ${l('Buts encaissés, saison',s(h.saison,'bc'),s(a.saison,'bc'))}
 ${l('Sur ce terrain',bilan(h.lieu),bilan(a.lieu))}
-${l('Gardiens',h.gardiens.join('<br>'),a.gardiens.join('<br>'))}</table>
+${l('Tirs tentés cadrés, 10 derniers',s(h,'tp'),s(a,'tp'))}
+${l('Tirs concédés, 10 derniers',s(h,'tc'),s(a,'tc'))}</table>
+${gk(h,a)}${gk(a,h)}${compo(h)}${compo(a)}
 <h3>Confrontations cette saison</h3><p>${m.duels.join('<br>')||'Aucune'}</p>
 <h3>Cotes 1 N 2 (60 minutes)</h3><div class="g"><input id="c0" inputmode="decimal" placeholder="${h.nom}"><input id="c1" inputmode="decimal" placeholder="Nul"><input id="c2" inputmode="decimal" placeholder="${a.nom}"></div><div id="r"></div>`;
 const calc=()=>{
 if(!h.saison||!a.saison)return;
-const moy=(t,k)=>(t.saison[k]+t.cinq[k])/2;
+const moy=(t,k)=>.75*t.saison[k]+.25*t.cinq[k];
 let x=(moy(h,'bp')+moy(a,'bc'))/2,y=(moy(a,'bp')+moy(h,'bc'))/2;
+x*=1.05;y*=.95;
+if(h.tp&&a.tc)x=.7*x+.3*(h.tp+a.tc)/2*.105;
+if(a.tp&&h.tc)y=.7*y+.3*(a.tp+h.tc)/2*.105;
+const gar=t=>{let v=0,n=0;t.fiches.forEach(f=>{if(f.sv){v+=f.sv*f.chance;n+=f.chance}});return n?Math.min(1.15,Math.max(.85,1+.5*((100-v/n)/10.5-1))):1};
+x*=gar(a);y*=gar(h);
 if(h.repos===0){x*=.95;y*=1.05}if(a.repos===0){y*=.95;x*=1.05}
 const P=pois(x),Q=pois(y),r=[0,0,0];let t=0;
 P.forEach((p,i)=>Q.forEach((q,j)=>{r[i>j?0:i===j?1:2]+=p*q;t+=p*q}));
@@ -109,5 +191,5 @@ $('m').onchange=voir;voir();
 os.makedirs("site", exist_ok=True)
 maj = datetime.now(ZoneInfo("Europe/Paris")).strftime("%d/%m à %H:%M")
 with open("site/index.html", "w", encoding="utf-8") as f:
-    f.write(PAGE.replace("__MAJ__", maj).replace("__DATA__", json.dumps(matchs, ensure_ascii=False)))
+    f.write(PAGE.replace("__MAJ__", maj).replace("__TEST__", test).replace("__DATA__", json.dumps(matchs, ensure_ascii=False)))
 print(len(matchs), "matchs")
