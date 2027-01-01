@@ -1,3 +1,4 @@
+
 import csv
 import io
 import json
@@ -46,7 +47,7 @@ except Exception as e:
 
 for t in TEAMS:
     for g in get(f"club-schedule-season/{t}/now")["games"]:
-        if g["gameType"] == 2:  # saison régulière
+        if g["gameType"] == 2:
             games[g["id"]] = g
 
     try:
@@ -186,6 +187,11 @@ def detail(t, g, passes):
             for d, adv, a, n in lignes[-5:]
         ][::-1]
         f["moy"] = moyenne([l[2] for l in lignes])
+        f["tirs_recus_moy"] = moyenne([l[3] for l in lignes])
+        f["sv10"] = (
+            round(100 * sum(l[2] for l in lignes) / sum(l[3] for l in lignes), 1)
+            if lignes and sum(l[3] for l in lignes) else None
+        )
 
     buteurs = []
     for p in compo.get("forwards", []) + compo.get("defense", []):
@@ -217,8 +223,6 @@ def detail(t, g, passes):
 
     buteurs = sorted(buteurs, key=lambda b: -b["chance"])[:6]
 
-    # Calculer d'abord la chance de titularisation des gardiens.
-    # Cela évite le KeyError 'chance' dans le bloc d'alerte ci-dessous.
     total = sum(f["poids"] for f in fiches)
     connu = any(f["sur"] for f in fiches)
     for f in fiches:
@@ -401,61 +405,124 @@ test = (
 
 
 PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Triplé</title>
-<style>:root{color-scheme:light dark}body{font:16px/1.4 system-ui;max-width:440px;margin:auto;padding:14px}
-h1{border-bottom:5px solid #c8283c}select,input{width:100%;box-sizing:border-box;font-size:16px;padding:9px}
-table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid #8886;padding:6px 3px;text-align:left}
-.rep{border:2px solid #8886;border-radius:8px;padding:10px;margin:10px 0}.oui{border-color:#1a9a5c}.al{color:#e0455a;font-weight:700}.vieux{border-style:dashed;border-color:#d99a1e}
-.g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}</style></head><body>
-<h1>Triplé NHL</h1><p>Mis à jour le __MAJ__ (heure de Paris)</p><p><b>__TEST__</b></p><select id="m"></select><div id="d"></div>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Triplé NHL</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{font:16px/1.5 system-ui;max-width:520px;margin:auto;padding:16px;background:#101722;color:#edf2f7}
+h1{border-bottom:5px solid #c8283c;padding:10px 0;color:#f5f7fb}
+h3{margin:20px 0 8px}
+select,input{width:100%;font-size:16px;padding:11px;border-radius:9px;border:1px solid #8888;background:#202a3a;color:inherit;margin:4px 0}
+table{width:100%;border-collapse:collapse;font-size:14px;background:#ffffff08;border-radius:10px;overflow:hidden}
+td,th{border-bottom:1px solid #8886;padding:8px 5px;text-align:left}
+.rep{background:linear-gradient(145deg,#202a3a,#151d2b);border:1px solid #ffffff20;border-radius:14px;padding:13px;margin:11px 0;box-shadow:0 5px 16px #0002}
+.oui{border:2px solid #20b981}
+.al{color:#ff647c;font-weight:750}
+.vieux{border-style:dashed;border-color:#d99a1e}
+.g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+small{opacity:.82}
+</style></head><body>
+<h1>🏒 Triplé NHL</h1>
+<p>Mis à jour le __MAJ__ (heure de Paris)</p>
+<p><b>__TEST__</b></p>
+<select id="m"></select><div id="d"></div>
 <p><small>Estimations non testées, jamais des certitudes. Les buts incluent prolongation et tirs au but. Blessés non pris en compte. Expected goals : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.</small></p>
 <script>
-const M=__DATA__;const $=i=>document.getElementById(i);
-const s=(x,k)=>x?String(x[k]).replace('.',','):'-';
+const M=__DATA__;
+const $=i=>document.getElementById(i);
+const s=(x,k)=>x&&x[k]!==null&&x[k]!==undefined?String(x[k]).replace('.',','):'-';
 const bilan=x=>x?x.v+' V sur '+x.n:'-';
 $('m').innerHTML=M.map((m,i)=>`<option value="${i}">${m.quand} : ${m.h.nom} - ${m.a.nom}</option>`).join('');
-function pois(l){const p=[Math.exp(-l)];for(let i=1;i<=20;i++)p[i]=p[i-1]*l/i;return p}
-const gk=(t,o)=>`<h3>Gardiens ${t.nom}</h3>${t.alerte?`<p class="al">${t.alerte}</p>`:''}<p>En face : ${o.nom}, ${s(o,'tp')} tirs cadrés par match</p>`+t.fiches.map(f=>`<div class="rep ${f.sur?'oui':''}"><b>${f.nom} : ${f.sur?'titulaire annoncé':f.chance+' % de chance'}</b><br><b>${s(f,'moy')} arrêts par match</b> (10 derniers)<br><small>${f.matchs.join('<br>')||'Pas joué récemment'}</small></div>`).join('');
-const but=t=>`<h3>Buteurs à tenter ${t.nom}</h3>`+t.buteurs.map(b=>`<div class="rep"><b>${b.nom} : ${b.chance} %</b> (cote juste ${(100/b.chance).toFixed(2)})<br>${b.buts} buts sur ${b.n} matchs, ${b.tirs} tirs cadrés par match<br>${b.xg===null?'Expected goals indisponibles':`Saison : ${b.reels} buts pour ${b.xg} attendus`}${b.retard?' <span class="al">sous ses buts attendus</span>':''}</div>`).join('');
-const face=d=>d.map(x=>`<div class="rep ${x.ancien?'vieux':''}"><small>${x.date}${x.ancien?' · SAISON PASSÉE':''}</small><br><b>${x.score}</b><br><small>${x.buteurs}</small></div>`).join('')||'<p>Aucune rencontre trouvée</p>';
-const compo=t=>`<h3>${t.officielle?'Compo publiée':'Compo probable'} ${t.nom}</h3><p><small>${t.officielle?'':'Joueurs du dernier match, '}classés par temps de jeu (ce ne sont pas les lignes).</small></p><div class="g">${t.compo.forwards.map(n=>`<span>${n}</span>`).join('')}</div><p><b>Défense</b></p><div class="g">${t.compo.defense.map(n=>`<span>${n}</span>`).join('')}</div>`;
-function voir(){
-const m=M[$('m').value];if(!m){$('d').textContent='Aucun match dans les 7 prochains jours.';return}
-const h=m.h,a=m.a,e=h.repos-a.repos;
-const l=(t,x,y)=>`<tr><th>${t}</th><td>${x}</td><td>${y}</td></tr>`;
-$('d').innerHTML=`<div class="rep ${e?'oui':''}"><b>${e?'Plus reposé : '+(e>0?h:a).nom+' (+'+Math.abs(e)+' j)':'Repos égal'}</b><br>${h.nom} : ${h.repos} j, ${a.nom} : ${a.repos} j</div>
-<table>${l('',h.nom+' (dom.)',a.nom+' (ext.)')}
-${l('Buts marqués, 5 derniers',s(h.cinq,'bp'),s(a.cinq,'bp'))}
-${l('Buts encaissés, 5 derniers',s(h.cinq,'bc'),s(a.cinq,'bc'))}
-${l('5 derniers',bilan(h.cinq),bilan(a.cinq))}
-${l('Buts marqués, saison',s(h.saison,'bp'),s(a.saison,'bp'))}
-${l('Buts encaissés, saison',s(h.saison,'bc'),s(a.saison,'bc'))}
-${l('Sur ce terrain',bilan(h.lieu),bilan(a.lieu))}
-${l('Tirs tentés cadrés, 10 derniers',s(h,'tp'),s(a,'tp'))}
-${l('Tirs concédés, 10 derniers',s(h,'tc'),s(a,'tc'))}</table>
-${gk(h,a)}${gk(a,h)}${but(h)}${but(a)}${compo(h)}${compo(a)}
-<h3>Face-à-face</h3>${face(m.duels)}
-<h3>Cotes 1 N 2 (60 minutes)</h3><div class="g"><input id="c0" inputmode="decimal" placeholder="${h.nom}"><input id="c1" inputmode="decimal" placeholder="Nul"><input id="c2" inputmode="decimal" placeholder="${a.nom}"></div><div id="r"></div>`;
-const calc=()=>{
-if(!h.saison||!a.saison)return;
-const moy=(t,k)=>.75*t.saison[k]+.25*t.cinq[k];
-let x=(moy(h,'bp')+moy(a,'bc'))/2,y=(moy(a,'bp')+moy(h,'bc'))/2;
-x*=1.05;y*=.95;
-if(h.tp&&a.tc)x=.7*x+.3*(h.tp+a.tc)/2*.105;
-if(a.tp&&h.tc)y=.7*y+.3*(a.tp+h.tc)/2*.105;
-const gar=t=>{let v=0,n=0;t.fiches.forEach(f=>{if(f.sv){v+=f.sv*f.chance;n+=f.chance}});return n?Math.min(1.15,Math.max(.85,1+.5*((100-v/n)/10.5-1))):1};
-x*=gar(a);y*=gar(h);
-if(h.repos===0){x*=.95;y*=1.05}if(a.repos===0){y*=.95;x*=1.05}
-const P=pois(x),Q=pois(y),r=[0,0,0];let t=0;
-P.forEach((p,i)=>Q.forEach((q,j)=>{r[i>j?0:i===j?1:2]+=p*q;t+=p*q}));
-$('r').innerHTML=[h.nom,'Nul',a.nom].map((n,i)=>{const p=r[i]/t,c=Number($('c'+i).value.replace(',','.'));
-return `<p><b>${n} : ${Math.round(p*100)} %</b>, cote juste ${(1/p).toFixed(2)}${c>1&&p*c>1.05?' (valeur possible)':''}</p>`}).join('')};
-['c0', 'c1', 'c2'].forEach(i => {
-    $(i).oninput = calc;
-});
-calc();
+
+function pois(l){
+    const p=[Math.exp(-l)];
+    for(let i=1;i<=20;i++)p[i]=p[i-1]*l/i;
+    return p;
 }
-$('m').onchange = voir;
+
+const gk=(t,o)=>`<h3>🧤 Gardiens ${t.nom}</h3>${t.alerte?`<p class="al">${t.alerte}</p>`:''}<p>Adversaire : <b>${o.nom}</b> · ${s(o,'tp')} tirs cadrés par match en moyenne</p>`+t.fiches.map(f=>{
+    const alerte=f.tirs_recus_moy!==null&&o.tp!==null&&o.tp>f.tirs_recus_moy;
+    return `<div class="rep ${f.sur?'oui':''}">
+        <b>${f.nom} : ${f.sur?'titulaire annoncé':f.chance+' % de chance'}</b><br>
+        <b>${s(f,'sv10')} % d'arrêts</b> sur les 10 derniers matchs<br>
+        ${s(f,'moy')} arrêts par match · ${s(f,'tirs_recus_moy')} tirs reçus par match
+        ${alerte?`<p class="al">⚠️ Attention : ${o.nom} tire davantage (${s(o,'tp')}) que la moyenne de tirs reçus par ce gardien (${s(f,'tirs_recus_moy')}).</p>`:''}
+        <small>${f.matchs.join('<br>')||'Pas joué récemment'}</small>
+    </div>`;
+}).join('');
+
+const but=t=>`<h3>🎯 Buteurs à tenter ${t.nom}</h3>`+t.buteurs.map(b=>`<div class="rep"><b>${b.nom} : ${b.chance} %</b> (cote juste ${(100/b.chance).toFixed(2)})<br>${b.buts} buts sur ${b.n} matchs, ${b.tirs} tirs cadrés par match<br>${b.xg===null?'Expected goals indisponibles':`Saison : ${b.reels} buts pour ${b.xg} attendus`}${b.retard?' <span class="al">sous ses buts attendus</span>':''}</div>`).join('');
+
+const face=d=>d.map(x=>`<div class="rep ${x.ancien?'vieux':''}"><small>${x.date}${x.ancien?' · SAISON PASSÉE':''}</small><br><b>${x.score}</b><br><small>${x.buteurs}</small></div>`).join('')||'<p>Aucune rencontre trouvée</p>';
+
+const compo=t=>`<h3>${t.officielle?'Compo publiée':'Compo probable'} ${t.nom}</h3><p><small>${t.officielle?'':'Joueurs du dernier match, '}classés par temps de jeu (ce ne sont pas les lignes).</small></p><div class="g">${t.compo.forwards.map(n=>`<span>${n}</span>`).join('')}</div><p><b>Défense</b></p><div class="g">${t.compo.defense.map(n=>`<span>${n}</span>`).join('')}</div>`;
+
+function voir(){
+    const m=M[$('m').value];
+    if(!m){
+        $('d').textContent='Aucun match dans les 7 prochains jours.';
+        return;
+    }
+    const h=m.h,a=m.a,e=h.repos-a.repos;
+    const l=(t,x,y)=>`<tr><th>${t}</th><td>${x}</td><td>${y}</td></tr>`;
+    $('d').innerHTML=`<div class="rep ${e?'oui':''}"><b>${e?'Plus reposé : '+(e>0?h:a).nom+' (+'+Math.abs(e)+' j)':'Repos égal'}</b><br>${h.nom} : ${h.repos} j, ${a.nom} : ${a.repos} j</div>
+    <table>${l('',h.nom+' (dom.)',a.nom+' (ext.)')}
+    ${l('Buts marqués, 5 derniers',s(h.cinq,'bp'),s(a.cinq,'bp'))}
+    ${l('Buts encaissés, 5 derniers',s(h.cinq,'bc'),s(a.cinq,'bc'))}
+    ${l('5 derniers',bilan(h.cinq),bilan(a.cinq))}
+    ${l('Buts marqués, saison',s(h.saison,'bp'),s(a.saison,'bp'))}
+    ${l('Buts encaissés, saison',s(h.saison,'bc'),s(a.saison,'bc'))}
+    ${l('Sur ce terrain',bilan(h.lieu),bilan(a.lieu))}
+    ${l('Tirs cadrés, 10 derniers',s(h,'tp'),s(a,'tp'))}
+    ${l('Tirs concédés, 10 derniers',s(h,'tc'),s(a,'tc'))}</table>
+    ${gk(h,a)}${gk(a,h)}${but(h)}${but(a)}${compo(h)}${compo(a)}
+    <h3>Face-à-face</h3>${face(m.duels)}
+    <h3>Cotes 1 N 2 (60 minutes)</h3>
+    <div class="g"><input id="c0" inputmode="decimal" placeholder="${h.nom}"><input id="c1" inputmode="decimal" placeholder="Nul"><input id="c2" inputmode="decimal" placeholder="${a.nom}"></div>
+    <div id="r"></div>`;
+
+    const calc=()=>{
+        if(!h.saison||!a.saison)return;
+        const moy=(t,k)=>.75*t.saison[k]+.25*t.cinq[k];
+        let x=(moy(h,'bp')+moy(a,'bc'))/2;
+        let y=(moy(a,'bp')+moy(h,'bc'))/2;
+        x*=1.05;
+        y*=.95;
+        if(h.tp&&a.tc)x=.7*x+.3*(h.tp+a.tc)/2*.105;
+        if(a.tp&&h.tc)y=.7*y+.3*(a.tp+h.tc)/2*.105;
+
+        const gar=t=>{
+            let v=0,n=0;
+            t.fiches.forEach(f=>{
+                if(f.sv){v+=f.sv*f.chance;n+=f.chance}
+            });
+            return n?Math.min(1.15,Math.max(.85,1+.5*((100-v/n)/10.5-1))):1;
+        };
+        x*=gar(a);
+        y*=gar(h);
+        if(h.repos===0){x*=.95;y*=1.05}
+        if(a.repos===0){y*=.95;x*=1.05}
+
+        const P=pois(x),Q=pois(y),r=[0,0,0];
+        let t=0;
+        P.forEach((p,i)=>Q.forEach((q,j)=>{
+            r[i>j?0:i===j?1:2]+=p*q;
+            t+=p*q;
+        }));
+        $('r').innerHTML=[h.nom,'Nul',a.nom].map((n,i)=>{
+            const p=r[i]/t;
+            const c=Number($('c'+i).value.replace(',','.'));
+            return `<p><b>${n} : ${Math.round(p*100)} %</b>, cote juste ${(1/p).toFixed(2)}${c>1&&p*c>1.05?' (valeur possible)':''}</p>`;
+        }).join('');
+    };
+
+    ['c0','c1','c2'].forEach(i=>{
+        $(i).oninput=calc;
+    });
+    calc();
+}
+
+$('m').onchange=voir;
 voir();
 </script></body></html>"""
 
@@ -468,5 +535,3 @@ with open("site/index.html", "w", encoding="utf-8") as f:
         .replace("__TEST__", test)
         .replace("__DATA__", json.dumps(matchs, ensure_ascii=False))
     )
-
-print(len(matchs), "matchs")
