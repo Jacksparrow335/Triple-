@@ -525,7 +525,8 @@ def traduire_fr(texte):
         return resultat
 
     try:
-        attente = 1.1 - (time.monotonic() - _DERNIERE_REQUETE_TRADUCTION)
+        # Le service public limite fortement les requêtes ; espacement accru.
+        attente = 2.5 - (time.monotonic() - _DERNIERE_REQUETE_TRADUCTION)
         if attente > 0:
             time.sleep(attente)
         url = (
@@ -559,7 +560,8 @@ def traduire_fr(texte):
         return traduit
     except Exception as e:
         if "429" in str(e):
-            _TRADUCTION_PAUSE_JUSQUA = time.monotonic() + 60
+            # Après un refus, on laisse le service se rétablir plus longtemps.
+            _TRADUCTION_PAUSE_JUSQUA = time.monotonic() + 180
         print("Traduction automatique indisponible :", e)
         resultat = "Traduction indisponible — texte original : " + original
         _CACHE_TRADUCTIONS[original] = resultat
@@ -788,6 +790,9 @@ def charger_stats_speciales():
     saison = int(f"{debut}{debut + 1}")
     params = {
         "isAggregate": "false", "isGame": "false", "start": 0, "limit": 50,
+        # L'API NHL exige un tri explicite sur ce rapport ; sans SORT valide,
+        # elle répond HTTP 400 même si les filtres de saison sont corrects.
+        "sort": json.dumps([{"property": "powerPlayPct", "direction": "DESC"}]),
         "factCayenneExp": "gamesPlayed>=1",
         "cayenneExp": f"gameTypeId=2 and seasonId={saison}"
     }
