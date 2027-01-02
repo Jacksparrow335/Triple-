@@ -1737,6 +1737,10 @@ def charger_football_ligue1():
             if not domicile or not exterieur:
                 continue
             date_utc = datetime.fromisoformat(evenement["date"].replace("Z", "+00:00"))
+            debut_periode = datetime(debut_saison, 8, 1, tzinfo=ZoneInfo("UTC"))
+            fin_periode = datetime(debut_saison + 1, 7, 1, tzinfo=ZoneInfo("UTC"))
+            if not (debut_periode <= date_utc < fin_periode):
+                continue
             etat = (
                 competition.get("status", {}).get("type", {}).get("state")
                 or evenement.get("status", {}).get("type", {}).get("state")
