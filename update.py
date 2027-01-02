@@ -307,6 +307,42 @@ def collecter_actualites_equipes(matchs_a_venir):
         time.sleep(0.25)
     return resultat
 
+
+def collecter_actualites_nhl(matchs_a_venir):
+    """Collecte les actualités publiques du site officiel NHL.com, sans API payante."""
+    url = "https://www.nhl.com/news/"
+    mots_cles = ("injury", "injured", "status report", "lineup", "starting goalie",
+                 "starting goaltender", "goalie", "goaltender", "roster", "suspended",
+                 "medical update", "practice", "return", "placed on waivers")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; TripleNHL/2.3)"})
+        with urllib.request.urlopen(req, timeout=18) as reponse:
+            html = reponse.read().decode("utf-8", errors="replace")
+        parser = LiensActualitesEquipe()
+        parser.feed(html)
+        equipes = sorted({g[c]["abbrev"] for g in matchs_a_venir for c in ("homeTeam", "awayTeam")})
+        resultat, vus = [], set()
+        for item in parser.items:
+            titre = " ".join(item["texte"].split())
+            lien = urljoin(url, item["url"])
+            if "/news/" not in lien or lien.rstrip("/") == url.rstrip("/") or not any(m in titre.casefold() for m in mots_cles) or lien in vus:
+                continue
+            vus.add(lien)
+            titre_min = titre.casefold()
+            concerne = [e for e in equipes if any(n.casefold() in titre_min for n in TEAM_NAMES.get(e, ()) if len(n) > 3)]
+            resultat.append({
+                "statut": classer_info_nhl(titre), "texte": titre,
+                "source": "NHL.com — actualités officielles",
+                "date": "Date publiée sur NHL.com", "url": lien, "equipes": concerne
+            })
+            if len(resultat) >= 30:
+                break
+        print(f"Actualités NHL.com : {len(resultat)} articles officiels")
+        return resultat
+    except Exception as e:
+        print("Flux national NHL.com indisponible :", e)
+        return []
+
 def classer_info_nhl(texte):
     t = texte.lower()
     incertain = (
@@ -445,6 +481,16 @@ def actualites_match_nhl(g, social_data):
                         })
                 break
 
+    for entree in social_data.get("NHL", []):
+        equipes_article = entree.get("equipes", [])
+        texte_article = str(entree.get("texte", "")).casefold()
+        if any(t in equipes_article for t in abbrevs) or "status report" in texte_article:
+            items.append({
+                "statut": entree.get("statut", "INCONNU"), "texte": entree.get("texte", ""),
+                "texte_en": entree.get("texte", ""), "source": entree.get("source", "NHL.com"),
+                "date": entree.get("date", date_source), "url": entree.get("url", "https://www.nhl.com/news/")
+            })
+
     for t in abbrevs:
         for entree in social_data.get(t, []):
             txt = (entree.get("texte") or "").strip()
@@ -554,9 +600,19 @@ avenir = [
 
 donnees_nhl = infos_nhl_officielles()
 social_data = charger_social_local()
+# Sources 1, 2 et 4 : actualités NHL nationales et rubriques officielles des clubs.
+social_data.setdefault("NHL", []).extend(collecter_actualites_nhl(avenir))
 actualites_equipes = collecter_actualites_equipes(avenir)
 for equipe, entrees in actualites_equipes.items():
     social_data.setdefault(equipe, []).extend(entrees)
+
+# Réseaux sociaux officiels uniquement : liens directs, sans scraping payant ou non autorisé.
+SOCIAL_OFFICIELS_NHL = {
+    "x": "https://x.com/LNH_FR",
+    "instagram": "https://www.instagram.com/nhl/",
+    "youtube": "https://www.youtube.com/@NHL",
+    "site": "https://www.nhl.com/news/"
+}
 
 # Historique des matchs officiels NHL : saison actuelle + saison précédente.
 # Les saisons sont séparées pour exclure la pause estivale.
@@ -1303,7 +1359,7 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
 </header>
 <div id="d"></div>
 <footer>
-  Estimations indicatives, jamais des certitudes. Les liens officiels des 32 équipes sont disponibles. Les publications sociales ne sont intégrées que lorsqu’elles sont réellement récupérées dans les fichiers de sources. Une absence sans motif publié reste indiquée « raison non communiquée ». Les buts incluent la prolongation et les tirs au but. Buts attendus : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
+  Estimations indicatives, jamais des certitudes. Les liens officiels des 32 équipes sont disponibles. Réseaux officiels NHL : <a href="https://x.com/LNH_FR" target="_blank" rel="noopener">X / LNH</a> · <a href="https://www.instagram.com/nhl/" target="_blank" rel="noopener">Instagram NHL</a> · <a href="https://www.youtube.com/@NHL" target="_blank" rel="noopener">YouTube NHL</a>. Les publications sociales ne sont intégrées que lorsqu’elles sont réellement récupérées dans les fichiers de sources. Une absence sans motif publié reste indiquée « raison non communiquée ». Les buts incluent la prolongation et les tirs au but. Buts attendus : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
 </footer>
 </div>
 <script>
