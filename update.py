@@ -153,6 +153,7 @@ def infos_nhl_officielles():
                 date_source = next((x for x in lignes if re.fullmatch(
                     r"(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}", x
                 )), "Date non indiquée")
+                date_source = traduire_fr(date_source)
                 print(f"NHL.com OK ({len(resultats)} blocs) : {url}")
                 return lignes, resultats, date_source
         except Exception as e:
@@ -202,7 +203,7 @@ def classer_info_nhl(texte):
         return "CONFIRMÉ"
     if a_incertain:
         return "PROBABLE"
-    return "INFO NHL"
+    return "INCONNU"
 
 
 def traduire_fr(texte):
@@ -316,8 +317,14 @@ def actualites_match_nhl(g, social_data):
             txt = (entree.get("texte") or "").strip()
             if not txt or txt.startswith("Référentiel officiel"):
                 continue
+            statut_brut = str(entree.get("statut", classer_info_nhl(txt))).upper()
+            statut_fr = {
+                "CONFIRMED": "CONFIRMÉ", "CONFIRME": "CONFIRMÉ",
+                "LIKELY": "PROBABLE", "QUESTIONABLE": "PROBABLE",
+                "UNKNOWN": "INCONNU", "INFO NHL": "INCONNU"
+            }.get(statut_brut, statut_brut)
             items.append({
-                "statut": entree.get("statut", classer_info_nhl(txt)),
+                "statut": statut_fr,
                 "texte": txt,
                 "texte_en": txt,
                 "source": entree.get("source", f"Compte officiel {t}"),
