@@ -1544,8 +1544,23 @@ const adverses=(h,a)=>`<div class="card discret"><details><summary>Espace discre
 const signauxEquipe=(t,items,buts)=>`<div class="signal-equipe"><b>🏒 ${ident(t)} — indicateurs de l'équipe</b><div class="signal-ligne">${(items||[]).map(x=>`<span class="signal-puce" title="${x.texte}">${x.emoji} ${x.texte}</span>`).join('')||'<span class="meta">Aucun signal particulier détecté.</span>'}${buts!==null&&buts!==undefined?`<span class="signal-puce"><strong>🥅 ${Number(buts).toFixed(1).replace('.',',')} buts estimés</strong></span>`:''}</div></div>`;
 const compo=t=>`<div class="card"><h3>${t.officielle?'Composition publiée':'Composition probable'} ${ident(t)}</h3><p class="meta">${t.officielle?'':'Joueurs du dernier match, '}classés par temps de jeu.</p><div class="g">${t.compo.forwards.map(n=>`<span>${n}</span>`).join('')}</div><p><b>Défense</b></p><div class="g">${t.compo.defense.map(n=>`<span>${n}</span>`).join('')}</div><div class="links" style="margin-top:8px"><a href="${t.social.x||'#'}" target="_blank" rel="noopener">X officiel ${t.nom}</a><a href="${t.social.web||'#'}" target="_blank" rel="noopener">Site officiel ${t.nom}</a></div></div>`;
 
-const infos=d=>`<div class="card"><h3>Informations et recoupement — NHL / Sources</h3>`+
-(d.length?`<div class="info-grid">${d.map(x=>`<div class="info-tile">${badge(x.statut)}<b>${x.texte}</b><small>${x.date} · <a href="${x.url}" target="_blank" rel="noopener">${x.source}</a></small></div>`).join('')}</div>`:'<div class="info-tile">Aucune information officielle publiée pour cette affiche. Le site ne devine pas les absences.</div>')+`</div>`;
+const infos=d=>{
+ const importance=x=>{
+  const t=(String(x.texte||'')+' '+String(x.texte_en||'')).toLowerCase();
+  if(/starting goalie|starting goaltender|will start|gardien titulaire|goalie confirmed|goaltender confirmed/.test(t))return 5;
+  if(/ruled out|will not play|will miss|injured reserve|suspended|blessure grave|commotion|placed on injured reserve/.test(t))return 5;
+  if(/injury|injured|bless|day.to.day|questionable|game.time decision|absence|return to lineup|available/.test(t))return 4;
+  if(/lineup|line combinations|morning skate|practice|roster/.test(t))return 3;
+  return 1;
+ };
+ const fiables=d.filter(x=>!['INCONNU','CONTRADICTOIRE'].includes(x.statut));
+ const a_verifier=d.filter(x=>['INCONNU','CONTRADICTOIRE'].includes(x.statut));
+ const tri=(a,b)=>importance(b)-importance(a)||(['CONFIRMÉ','PROBABLE'].indexOf(a.statut)-['CONFIRMÉ','PROBABLE'].indexOf(b.statut));
+ const tuile=x=>`<div class="info-tile">${badge(x.statut)}<b>${x.texte}</b><small>${x.date} · <a href="${x.url}" target="_blank" rel="noopener">${x.source}</a></small></div>`;
+ return `<div class="card"><h3>🚨 Informations classées par importance</h3><p class="meta">Les éléments les plus susceptibles de changer le match apparaissent en premier. Le statut indique le niveau de confirmation.</p>`+
+ (fiables.length?`<div class="info-grid">${fiables.sort(tri).map(tuile).join('')}</div>`:'<div class="info-tile">Aucune information importante confirmée ou probable trouvée pour cette affiche.</div>')+
+ (a_verifier.length?`<details class="discret" style="margin-top:10px"><summary>ℹ️ ${a_verifier.length} signal(aux) à vérifier — non confirmé(s) ou contradictoire(s)</summary><p class="meta">Ces éléments ne doivent pas être considérés comme des faits. Vérifie la source avant de les utiliser.</p><div class="info-grid">${a_verifier.sort((a,b)=>importance(b)-importance(a)).map(tuile).join('')}</div></details>`:'')+`</div>`;
+};
 
 const face=d=>`<div class="card"><h3>Face-à-face</h3>`+(d.map(x=>`<div class="rep ${x.ancien?'vieux':''}"><small>${x.date}${x.ancien?' · SAISON PASSÉE':''}</small><br><b>${x.score}</b><br><small>${x.buteurs}</small></div>`).join('')||'<p>Aucune rencontre trouvée</p>')+`</div>`;
 
