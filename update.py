@@ -918,6 +918,18 @@ for equipe, entrees in actualites_equipes.items():
 # Source indépendante complémentaire : CBS Sports (jamais traitée comme confirmation officielle).
 social_data["CBS"] = collecter_blessures_cbs(avenir)
 
+diagnostics_sources = {
+    "Rapport de statut NHL": len(donnees_nhl[1]),
+    "Actualités NHL.com": sum(1 for x in social_data.get("NHL", []) if x.get("source") == "NHL.com — actualités officielles"),
+    "Actualités des clubs": sum(1 for t in TEAMS for x in social_data.get(t, []) if str(x.get("source", "")).startswith("Site officiel NHL")),
+    "Blessures CBS (secondaires)": len(social_data.get("CBS", [])),
+    "Vidéos YouTube NHL": sum(1 for x in social_data.get("NHL", []) if "YouTube officiel" in str(x.get("source", ""))),
+    "Équipes avec statistiques powerplay/PK": len(stats_speciales)
+}
+sources_html = '<details class="discret"><summary>État des sources récupérées à cette mise à jour</summary><ul>' + ''.join(
+    f'<li>{nom} : {nombre} élément(s)</li>' for nom, nombre in diagnostics_sources.items()
+) + '</ul><p class="meta">Un compteur à zéro signifie qu’aucune donnée n’a été récupérée pour cette source lors de cette exécution. Les signaux CBS et YouTube ne valent pas confirmation officielle d’une blessure ou d’un titulaire.</p></details>'
+
 # Réseaux sociaux officiels uniquement : liens directs, sans scraping payant ou non autorisé.
 SOCIAL_OFFICIELS_NHL = {
     "x": "https://x.com/LNH_FR",
@@ -1584,7 +1596,8 @@ for g in avenir:
         "gk_absent": fh["gk_absent"] or fa["gk_absent"],
         "indice_confiance": round(
             35 * min(1, min((fh.get("saison") or {}).get("n", 0), (fa.get("saison") or {}).get("n", 0)) / 20)
-            + 25 * (sum(1 for equipe in (fh, fa) if any(f.get("sv") is not None for f in equipe.get("fiches", []))) / 2)
+            + 15 * (sum(1 for equipe in (fh, fa) if any(f.get("sv") is not None for f in equipe.get("fiches", []))) / 2)
+            + 10 * (sum(1 for equipe in (fh, fa) if any(f.get("sur") for f in equipe.get("fiches", []))) / 2)
             + 20 * (sum(1 for equipe in (fh, fa) if equipe.get("special")) / 2)
             + 20 * min(1, sum(1 for info in infos_match if info.get("statut") in ("CONFIRMÉ", "PROBABLE")) / 4)
         )
@@ -1737,6 +1750,7 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
 <div id="d"></div>
 <footer>
   Estimations indicatives, jamais des certitudes. Les liens officiels des 32 équipes sont disponibles. Réseaux officiels NHL : <a href="https://x.com/LNH_FR" target="_blank" rel="noopener">X / LNH</a> · <a href="https://www.instagram.com/nhl/" target="_blank" rel="noopener">Instagram NHL</a> · <a href="https://www.youtube.com/@NHL" target="_blank" rel="noopener">YouTube NHL</a> · Sources complémentaires : <a href="https://www.cbssports.com/nhl/injuries/daily/" target="_blank" rel="noopener">CBS Sports (absences à recouper)</a> · <a href="https://www.dailyfaceoff.com/starting-goalies" target="_blank" rel="noopener">Daily Faceoff (gardiens probables)</a> · <a href="https://www.sportsnet.ca/hockey/nhl/" target="_blank" rel="noopener">Sportsnet</a>. Les publications sociales ne sont intégrées que lorsqu’elles sont réellement récupérées dans les fichiers de sources. Une absence sans motif publié reste indiquée « raison non communiquée ». Les buts incluent la prolongation et les tirs au but. Buts attendus : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
+  __SOURCES__
 </footer>
 </div>
 <script>
@@ -1883,4 +1897,5 @@ with open("site/index.html", "w", encoding="utf-8") as f:
         PAGE.replace("__MAJ__", maj)
         .replace("__TEST__", test)
         .replace("__DATA__", json.dumps(matchs, ensure_ascii=False))
+        .replace("__SOURCES__", sources_html)
     )
