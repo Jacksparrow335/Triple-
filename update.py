@@ -331,15 +331,26 @@ def actualites_match_nhl(g, social_data):
         for debut in blocs:
             titre = lignes[debut].lower()
             if all(any(mot and mot in titre for mot in nom.split()) for nom in equipes):
-                for x in blocs[debut][:8]:
-                    items.append({
-                        "statut": classer_info_nhl(x),
-                        "texte": traduire_fr(x),
-                        "texte_en": x,
-                        "source": "NHL.com — rapport de statut",
-                        "date": date_source,
-                        "url": "https://www.nhl.com/news/nhl-lineup-projections-2026-27-season"
-                    })
+                for paragraphe in blocs[debut][:8]:
+                    # Un paragraphe NHL peut réunir plusieurs joueurs avec des
+                    # statuts différents. On sépare les phrases pour éviter de
+                    # classer tout le groupe comme « contradictoire ».
+                    morceaux = re.split(
+                        r"\\s+…\\s+|(?<=[.!?])\\s+(?=[A-Z])",
+                        paragraphe
+                    )
+                    for morceau in morceaux:
+                        morceau = " ".join(morceau.split()).strip(" …")
+                        if len(morceau) < 25:
+                            continue
+                        items.append({
+                            "statut": classer_info_nhl(morceau),
+                            "texte": traduire_fr(morceau),
+                            "texte_en": morceau,
+                            "source": "NHL.com — rapport de statut",
+                            "date": date_source,
+                            "url": "https://www.nhl.com/news/nhl-lineup-projections-2026-27-season"
+                        })
                 break
 
     for t in abbrevs:
