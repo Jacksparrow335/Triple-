@@ -881,6 +881,16 @@ for g in avenir:
 
         sv_a = sv_pondere(fa)
         sv_h = sv_pondere(fh)
+        # Si aucune statistique fiable n'est disponible pour les gardiens probables,
+        # on utilise la référence NHL de 89,5 % et on l'affiche comme telle.
+        sv_ref_a = not any(
+            f.get("sv") is not None and f.get("chance", 0) > 0
+            for f in fa.get("fiches", [])
+        )
+        sv_ref_h = not any(
+            f.get("sv") is not None and f.get("chance", 0) > 0
+            for f in fh.get("fiches", [])
+        )
 
         if fh.get("tp") and fa.get("tc"):
             tirs_h = (fh["tp"] + fa["tc"]) / 2
@@ -910,8 +920,46 @@ for g in avenir:
     ]
     fragile_gk = (sum(sv_vals) / len(sv_vals) < 89.8) if sv_vals else False
 
+    # Signaux propres à chaque équipe : ils restent affichés près de son nom.
+    def signaux_equipe(equipe, buts, ref_gardien):
+        signaux = []
+        if equipe.get("gk_absent"):
+            signaux.append({"emoji": "🧤", "texte": "Gardien majeur incertain ou absent", "niveau": 3})
+        if buts is not None and buts >= 3.2:
+            signaux.append({"emoji": "🎯", "texte": f"Environ {buts:.1f} buts attendus", "niveau": 3})
+        elif buts is not None and buts >= 2.5:
+            signaux.append({"emoji": "🥅", "texte": f"Environ {buts:.1f} buts attendus", "niveau": 2})
+        if (equipe.get("tp") or 0) >= 32:
+            signaux.append({"emoji": "💥", "texte": "Gros volume de tirs", "niveau": 2})
+        if equipe.get("saison") and equipe.get("cinq"):
+            if equipe["cinq"]["bp"] >= equipe["saison"]["bp"] + 0.6:
+                signaux.append({"emoji": "🔥", "texte": "Attaque en forte progression", "niveau": 2})
+            if equipe["cinq"]["bc"] <= equipe["saison"]["bc"] - 0.5:
+                signaux.append({"emoji": "🛡️", "texte": "Défense en progrès", "niveau": 2})
+        if ref_gardien:
+            signaux.append({"emoji": "🧤", "texte": "Gardien non confirmé : référence statistique utilisée", "niveau": 1})
+        return signaux
+
+    signaux_h = signaux_equipe(fh, buts_h, locals().get("sv_ref_a", True))
+    signaux_a = signaux_equipe(fa, buts_a, locals().get("sv_ref_h", True))
+    signaux_globaux = []
+    if offensif:
+        signaux_globaux.append({"emoji": "🔥", "texte": "Match à fort potentiel offensif", "niveau": 3})
+    if volume_tirs:
+        signaux_globaux.append({"emoji": "⚡", "texte": f"Volume de tirs élevé ({tirs_combines:.0f} par match)", "niveau": 2})
+    if fragile_gk:
+        signaux_globaux.append({"emoji": "🚨", "texte": "Au moins un gardien présente des statistiques fragiles", "niveau": 2})
+    if fh["gk_absent"] or fa["gk_absent"]:
+        signaux_globaux.append({"emoji": "🚨", "texte": "Changement potentiel important devant le filet", "niveau": 3})
+
     matchs.append({
         "quand": heure.strftime("%d/%m %H:%M"),
+        "signaux_h": signaux_h,
+        "signaux_a": signaux_a,
+        "signaux_globaux": signaux_globaux,
+        "score_signal": sum(x["niveau"] for x in signaux_globaux) + sum(x["niveau"] for x in signaux_h + signaux_a),
+        "sv_ref_h": locals().get("sv_ref_a", True),
+        "sv_ref_a": locals().get("sv_ref_h", True),
         "h": fh,
         "a": fa,
         "duels": duels,
@@ -996,6 +1044,13 @@ header h1{margin:0 0 6px;font-size:26px;display:flex;align-items:center;gap:10px
 select,input{font-size:15px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--ink)}
 select{flex:1;min-width:260px}
 .grid2{display:grid;grid-template-columns:1fr;gap:14px;margin-top:14px}
+.signal-equipe{border:1px solid var(--border);border-radius:10px;padding:12px;margin:10px 0 16px;background:color-mix(in srgb,var(--card) 92%,var(--accent) 8%)}
+.signal-global{border:2px solid var(--accent);border-radius:12px;padding:14px 16px;margin:18px 0 26px;background:color-mix(in srgb,var(--card) 94%,var(--accent) 6%)}
+.signal-ligne{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.signal-puce{display:inline-flex;gap:5px;align-items:center;border:1px solid var(--border);border-radius:999px;padding:5px 9px;font-size:13px;background:var(--card)}
+.classement{margin:14px 0 18px}
+.classement button{display:block;width:100%;text-align:left;margin:6px 0;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer}
+.classement button:hover{border-color:var(--accent)}
 @media (min-width:860px){.grid2{grid-template-columns:1fr 1fr}}
 .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:12px}
 .card h2,.card h3{margin:0 0 10px;font-size:17px}
@@ -1033,6 +1088,7 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
     <span>🚨 Gardiens fragiles (&lt; 89,8 %)</span>
     <span>🧤 Meilleur gardien incertain/absent</span>
   </div>
+  <div id="classement" class="classement"></div>
   <div class="bar"><select id="m"></select></div>
 </header>
 <div id="d"></div>
@@ -1052,14 +1108,18 @@ const avatar=(url,nom)=>url?`<img class="avatar" src="${url}" alt="${nom}" loadi
 
 $('m').innerHTML=M.map((m,i)=>{
   const f=(m.offensif?' 🔥':'')+(m.volume_tirs?' ⚡':'')+(m.fragile_gk?' 🚨':'')+(m.gk_absent?' 🧤':'');
-  const hNom=m.h.nom+(m.h_plus25?' 🎯':'');
-  const aNom=m.a.nom+(m.a_plus25?' 🎯':'');
-  return `<option value="${i}">${m.quand} : ${hNom} - ${aNom}${f}</option>`;
+  return `<option value="${i}">${m.quand} : ${m.h.nom} - ${m.a.nom}${f}</option>`;
 }).join('');
+const classement=[...M.keys()].sort((a,b)=>(M[b].score_signal||0)-(M[a].score_signal||0)).slice(0,5);
+$('classement').innerHTML='<b>🏆 Classement général — matchs à surveiller</b>'+classement.map(i=>{
+ const m=M[i],g=(m.signaux_globaux||[]).map(x=>x.emoji).join(' ');
+ return `<button type="button" data-match="${i}">${m.quand} · ${m.h.nom} - ${m.a.nom} <strong>(${m.score_signal||0} points)</strong><br><small>${g||'📊 À analyser'} · ${m.h.nom} : ${m.buts_h??'-'} buts / ${m.a.nom} : ${m.buts_a??'-'} buts estimés</small></button>`;
+}).join('');
+document.querySelectorAll('#classement button').forEach(b=>b.onclick=()=>{$('m').value=b.dataset.match;voir()});
 
 function pois(l){const p=[Math.exp(-l)];for(let i=1;i<=20;i++)p[i]=p[i-1]*l/i;return p}
 
-const gk=(t,o)=>`<div class="card"><h3>Gardiens ${t.nom}</h3>${t.alerte?`<p class="al">${t.alerte}</p>`:''}<p class="meta">Adversaire : ${o.nom}, ${s(o,'tp')} tirs cadrés par match</p>`+
+const gk=(t,o)=>`<div class="card"><h3>Gardiens ${t.nom}</h3>${t.alerte?`<p class="al">${t.alerte}</p>`:''}<p class="meta">Adversaire : ${o.nom}, ${s(o,'tp')} tirs cadrés par match</p>${(t===M[$('m').value]?.h?M[$('m').value].sv_ref_a:M[$('m').value]?.sv_ref_h)?'<p class="meta">Référence gardien utilisée : 89,5 % (gardien non confirmé ou statistiques indisponibles).</p>':''}`+
 t.fiches.map(f=>`<div class="rep ${f.sur?'oui':''}"><div class="player">${avatar(f.photo,f.nom)}<div><b>${f.nom}</b> : ${f.sur?'titulaire annoncé':`<span class="meta">${f.chance} % de chance</span>`}${f.raison?`<br><span class="al">Motif : ${f.raison}</span>`:''}<br><b>${s(f,'moy')} arrêts / match</b> (10 derniers) · ${f.sv??'-'} % saison</div></div><small>${f.matchs.join(' · ')||'Pas joué récemment'}</small></div>`).join('')+`</div>`;
 
 const defOff=t=>{
@@ -1074,6 +1134,7 @@ t.buteurs.map(b=>`<div class="rep"><div class="player">${avatar(b.photo,b.nom)}<
 const adverses=(h,a)=>`<div class="card discret"><details><summary>Espace discret — Joueurs adverses à surveiller (${a.nom} face à ${h.nom} & vice-versa)</summary><div class="grid2">`+
 [a,h].map(t=>`<div><p><b>${t.nom}</b></p>`+t.buteurs.slice(0,4).map(b=>`<div class="rep"><div class="player">${avatar(b.photo,b.nom)}<div><b>${b.nom}</b> · ${b.chance} % (${b.tirs} tirs/m)</div></div></div>`).join('')+`</div>`).join('')+`</div></details></div>`;
 
+const signauxEquipe=(nom,items,buts)=>`<div class="signal-equipe"><b>🏒 ${nom} — indicateurs de l'équipe</b><div class="signal-ligne">${(items||[]).map(x=>`<span class="signal-puce" title="${x.texte}">${x.emoji} ${x.texte}</span>`).join('')||'<span class="meta">Aucun signal particulier détecté.</span>'}${buts!==null&&buts!==undefined?`<span class="signal-puce"><strong>🥅 ${Number(buts).toFixed(1).replace('.',',')} buts estimés</strong></span>`:''}</div></div>`;
 const compo=t=>`<div class="card"><h3>${t.officielle?'Composition publiée':'Composition probable'} ${t.nom}</h3><p class="meta">${t.officielle?'':'Joueurs du dernier match, '}classés par temps de jeu.</p><div class="g">${t.compo.forwards.map(n=>`<span>${n}</span>`).join('')}</div><p><b>Défense</b></p><div class="g">${t.compo.defense.map(n=>`<span>${n}</span>`).join('')}</div><div class="links" style="margin-top:8px"><a href="${t.social.x||'#'}" target="_blank" rel="noopener">X officiel ${t.nom}</a><a href="${t.social.web||'#'}" target="_blank" rel="noopener">Site officiel ${t.nom}</a></div></div>`;
 
 const infos=d=>`<div class="card"><h3>Informations et recoupement — NHL / Sources</h3>`+
@@ -1093,7 +1154,12 @@ $('flags').innerHTML=[
   m.gk_absent?'<span class="badge b-cont">🧤 Meilleur gardien incertain/absent</span>':''
 ].join('');
 const l=(t,x,y)=>`<tr><th>${t}</th><td>${x}</td><td>${y}</td></tr>`;
+const globaux=(m.signaux_globaux||[]);
+const globalHtml=`<section class="signal-global"><h3>🌐 Signaux globaux du match</h3><div class="signal-ligne">${globaux.map(x=>`<span class="signal-puce">${x.emoji} ${x.texte}</span>`).join('')||'<span class="meta">Pas d'alerte globale particulière.</span>'}</div></section>`;
 $('d').innerHTML=`
+${globalHtml}
+${signauxEquipe(h.nom,m.signaux_h,m.buts_h)}
+${signauxEquipe(a.nom,m.signaux_a,m.buts_a)}
 <div class="card"><div class="rep ${e?'oui':''}"><b>${e?'Plus reposé : '+(e>0?h:a).nom+' (+'+Math.abs(e)+' j)':'Repos égal'}</b> — ${h.nom} : ${h.repos} j, ${a.nom} : ${a.repos} j</div>
 <table>${l('',h.nom+' (dom.)',a.nom+' (ext.)')}
 ${l('Facteur lieu (auto)',`×${String(h.coeff).replace('.',',')} <small class="meta">(${h.coeff_mode})</small>`,`×${String(a.coeff).replace('.',',')} <small class="meta">(${a.coeff_mode})</small>`)}
