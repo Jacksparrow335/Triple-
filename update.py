@@ -1915,7 +1915,7 @@ def charger_football_ligue(config):
             })
 
         print(
-            f"{nom_ligue} ESPN : {len(matchs_saison)} événements, 
+            f"{nom_ligue} ESPN : {len(matchs_saison)} événements, "
             f"{len(joues)} résultats terminés, {len(matchs_affiches)} matchs à venir"
         )
         return {
