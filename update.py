@@ -161,16 +161,27 @@ def infos_nhl_officielles():
 
 
 def charger_social_local():
-    """Charge un fichier social_feeds.json uniquement s'il contient de vraies entrées."""
-    if os.path.exists("social_feeds.json"):
-        try:
-            with open("social_feeds.json", "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if isinstance(data, dict):
-                return data
-        except Exception as e:
-            print("social_feeds.json illisible :", e)
-    return {}
+    def lire(fichier):
+        if os.path.exists(fichier):
+            try:
+                with open(fichier, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+            except Exception as e:
+                print(fichier, "illisible :", e)
+        return {}
+
+    auto = lire("social_auto.json")     # entrées récupérées automatiquement
+    data = lire("social_feeds.json")    # tes entrées manuelles, prioritaires
+    for t, entrees in auto.items():
+        manuelles = [
+            e for e in data.get(t, [])
+            if not str(e.get("texte", "")).startswith("Référentiel officiel")
+        ]
+        if not manuelles:
+            data[t] = entrees
+    return data
 
 
 def classer_info_nhl(texte):
