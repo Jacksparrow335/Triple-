@@ -374,6 +374,7 @@ def collecter_actualites_equipes(matchs_a_venir):
                 )
                 date_source = traduire_fr(date_match.group(0)) if date_match else "Date non indiquée"
                 entrees.append({
+                    "equipe": equipe,
                     "statut": classer_info_nhl(titre),
                     "texte": traduire_fr(titre),
                     "texte_en": titre,
@@ -736,6 +737,7 @@ def actualites_match_nhl(g, social_data):
                 "texte": txt,
                 "texte_en": txt,
                 "source": entree.get("source", f"Compte officiel {t}"),
+                "equipe": t,
                 "date": entree.get("date", date_source),
                 "url": entree.get("url", SOCIAL_TEAMS.get(t, {}).get("web", "#"))
             })
@@ -1241,7 +1243,29 @@ def detail(t, g, passes, infos_match):
             )
         ]
 
+    noms_roster = [
+        nom.split(" ", 1)[1]
+        for groupe in joueurs.values()
+        for nom in groupe
+        if " " in nom
+    ]
+    absences_confirmees = []
+    for info in infos_match:
+        texte_abs = str(info.get("texte_en", info.get("texte", "")))
+        if info.get("equipe") != t or info.get("statut") != "CONFIRMÉ":
+            continue
+        source_abs = str(info.get("source", ""))
+        if not (source_abs.startswith("Site officiel NHL") or "rapport de statut" in source_abs):
+            continue
+        if not re.search(r"ruled out|will not play|will miss|is out|injured reserve|suspended", texte_abs, re.I):
+            continue
+        joueur = next((nom for nom in noms_roster if nom.casefold() in texte_abs.casefold()), None)
+        if joueur and joueur not in absences_confirmees:
+            absences_confirmees.append(joueur)
+
     return {
+        "absences_confirmees": absences_confirmees,
+        "impact_absence": max(0.955, 1 - 0.015 * len(absences_confirmees)),
         "buteurs": buteurs,
         "defenseur_off": defenseur_off,
         "alerte": alerte,
@@ -1435,8 +1459,8 @@ for g in avenir:
 
         special_h = facteur_speciales(fh, fa)
         special_a = facteur_speciales(fa, fh)
-        base_h *= special_h
-        base_a *= special_a
+        base_h *= special_h * fh.get("impact_absence", 1.0)
+        base_a *= special_a * fa.get("impact_absence", 1.0)
 
         sv_a = sv_pondere(fa)
         sv_h = sv_pondere(fh)
