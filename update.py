@@ -784,22 +784,24 @@ def collecter_youtube_nhl(matchs_a_venir):
 
 
 def charger_stats_speciales():
-    """Récupère séparément les rapports officiels NHL powerplay et penalty kill."""
+    """Charge les taux d'unités spéciales depuis le rapport officiel NHL team/summary."""
     maintenant = datetime.now(ZoneInfo("America/New_York"))
     debut = maintenant.year if maintenant.month >= 7 else maintenant.year - 1
     saison = int(f"{debut}{debut + 1}")
-
-    def charger_rapport(rapport, champ, tri):
-        params = {
-            "isAggregate": "false",
-            "isGame": "false",
-            "start": 0,
-            "limit": 50,
-            "sort": json.dumps([{"property": tri, "direction": "DESC"}]),
-            "cayenneExp": f"gameTypeId=2 and seasonId<={saison} and seasonId>={saison}"
-        }
-        url = f"https://api.nhle.com/stats/rest/en/team/{rapport}?" + urlencode(params)
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 TripleSports/1.0"})
+    params = {
+        "isAggregate": "false",
+        "isGame": "false",
+        "start": 0,
+        "limit": 50,
+        # Requête volontairement minimale : team/summary expose déjà
+        # powerPlayPct et penaltyKillPct. Pas de tri ni de filtre calculé.
+        "cayenneExp": f"gameTypeId=2 and seasonId={saison}"
+    }
+    url = "https://api.nhle.com/stats/rest/en/team/summary?" + urlencode(params)
+    try:
+        req = urllib.request.Request(
+            url, headers={"User-Agent": "Mozilla/5.0 (compatible; TripleSports/1.0)"}
+        )
         with urllib.request.urlopen(req, timeout=25) as reponse:
             payload = json.loads(reponse.read().decode("utf-8"))
         resultat = {}
@@ -811,33 +813,23 @@ def charger_stats_speciales():
                     abbr for abbr, noms in TEAM_NAMES.items()
                     if any(nom.casefold() in nom_complet for nom in noms)
                 ), None)
-            valeur = ligne.get(champ)
-            if valeur is None:
-                valeur = ligne.get("powerPlayPct" if rapport == "powerplay" else "penaltyKillPct")
-            if equipe and valeur is not None:
-                valeur = float(valeur)
-                resultat[equipe] = valeur / 100 if valeur > 1 else valeur
-        return resultat
-
-    try:
-        pp = charger_rapport("powerplay", "powerPlayPct", "powerPlayPct")
-        pk = charger_rapport("penaltykill", "penaltyKillPct", "penaltyKillPct")
-        resultat = {
-            equipe: {
-                "pp": pp[equipe], "pk": pk[equipe],
-                "matchs": 0, "saison": saison
-            }
-            for equipe in set(pp) & set(pk)
-        }
-        print(
-            f"Statistiques spéciales NHL : {len(resultat)} équipes chargées "
-            f"(powerplay {len(pp)}, penalty kill {len(pk)})"
-        )
+            pp = ligne.get("powerPlayPct", ligne.get("powerPlayPercentage"))
+            pk = ligne.get("penaltyKillPct", ligne.get("penaltyKillPercentage"))
+            if equipe and pp is not None and pk is not None:
+                pp, pk = float(pp), float(pk)
+                resultat[equipe] = {
+                    "pp": pp / 100 if pp > 1 else pp,
+                    "pk": pk / 100 if pk > 1 else pk,
+                    "matchs": int(ligne.get("gamesPlayed", 0)),
+                    "saison": saison
+                }
+        if not resultat:
+            raise ValueError("Aucune donnée powerplay/penalty kill dans team/summary.")
+        print(f"Statistiques spéciales NHL : {len(resultat)} équipes chargées depuis team/summary ({saison})")
         return resultat
     except Exception as e:
         print("Statistiques powerplay/penalty kill indisponibles :", e)
         return {}
-
 
 def get(path):
     for essai in range(3):
