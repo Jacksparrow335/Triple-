@@ -1570,6 +1570,7 @@ def proba(x, y):
 
 
 hist, res = {}, []
+erreurs_buts = []
 for g in joues:
     h, a = g["homeTeam"]["abbrev"], g["awayTeam"]["abbrev"]
     if len(hist.get(h, [])) >= 10 and len(hist.get(a, [])) >= 10:
@@ -1583,6 +1584,13 @@ for g in joues:
         )
         gagne = g["homeTeam"].get("score", 0) > g["awayTeam"].get("score", 0)
         res.append((max(p, 1 - p), (p >= 0.5) == gagne))
+        pred_h = (m(h, 0) + m(a, 1)) / 2 * 1.05
+        pred_a = (m(a, 0) + m(h, 1)) / 2 * 0.95
+        erreurs_buts.append((
+            pred_h, pred_a,
+            float(g["homeTeam"].get("score", 0)),
+            float(g["awayTeam"].get("score", 0))
+        ))
 
     for t in (h, a):
         _, bp, bc, _ = side(g, t)
@@ -1593,10 +1601,15 @@ pc = lambda v: (
     f"{round(100 * sum(v) / len(v))} % ({len(v)} matchs)"
     if v else "pas assez de matchs"
 )
+mae_buts = (
+    sum(abs(ph - rh) + abs(pa - ra) for ph, pa, rh, ra in erreurs_buts) / (2 * len(erreurs_buts))
+    if erreurs_buts else None
+)
 test = (
-    "Test sur les matchs joués (buts seuls, sans gardiens ni tirs) : "
+    "Contrôle historique (modèle simplifié sur résultats antérieurs, sans gardiens ni unités spéciales) : "
     f"favori gagnant {pc([ok for _, ok in res])} ; "
-    f"favori annoncé à 60 % ou plus : {pc(forts)}."
+    f"favori annoncé à 60 % ou plus : {pc(forts)} ; "
+    + (f"erreur moyenne buts : {mae_buts:.2f} but/équipe ({len(erreurs_buts)} matchs)." if mae_buts is not None else "erreur moyenne buts : échantillon insuffisant.")
 )
 
 
@@ -1778,6 +1791,7 @@ const globalHtml='<section class="signal-global"><h3>🌐 Signaux du match et de
 $('d').innerHTML=`
 <div class="dashboard-grid">${globalHtml}${classementHtml()}</div>
 <div class="match-ident"><span>${ident(h)}</span><b>VS</b><span>${ident(a)}</span><small>${m.quand}</small></div>
+<div class="card"><h3>Indice de fiabilité des données : ${m.indice_confiance??0}/100</h3><p class="meta">Indice de couverture des données disponibles, pas une probabilité que le pronostic soit juste. Il tient compte de l’historique, des statistiques gardiens, des unités spéciales et des informations recoupées.</p></div>
 <div class="card"><h3>🛌 Récupération et rythme</h3><div class="info-grid">
 <div class="info-tile ${h.repos>a.repos?"repos-avantage":""}"><b>${ident(h)}</b><span class="repos-nombre">${h.repos} jour(s)</span><br><b>de repos</b><br><strong>${reposTexte(h)}</strong><small>Attaque ×${String(h.repos_bonus??1).replace('.',',')} · Défense ×${String(h.repos_defense??1).replace('.',',')}</small></div>
 <div class="info-tile ${a.repos>h.repos?"repos-avantage":""}"><b>${ident(a)}</b><span class="repos-nombre">${a.repos} jour(s)</span><br><b>de repos</b><br><strong>${reposTexte(a)}</strong><small>Attaque ×${String(a.repos_bonus??1).replace('.',',')} · Défense ×${String(a.repos_defense??1).replace('.',',')}</small></div>
@@ -1791,7 +1805,9 @@ ${l('Buts marqués, saison',s(h.saison,'bp'),s(a.saison,'bp'))}
 ${l('Buts encaissés, saison',s(h.saison,'bc'),s(a.saison,'bc'))}
 ${l('Sur ce terrain',bilan(h.lieu),bilan(a.lieu))}
 ${l('Tirs tentés cadrés, 10 derniers',s(h,'tp'),s(a,'tp'))}
-${l('Tirs concédés, 10 derniers',s(h,'tc'),s(a,'tc'))}</table></div>
+${l('Tirs concédés, 10 derniers',s(h,'tc'),s(a,'tc'))}
+${l('Powerplay',h.special?((h.special.pp*100).toFixed(1).replace('.',',')+' %'):'-',a.special?((a.special.pp*100).toFixed(1).replace('.',',')+' %'):'-')}
+${l('Infériorité numérique',h.special?((h.special.pk*100).toFixed(1).replace('.',',')+' %'):'-',a.special?((a.special.pk*100).toFixed(1).replace('.',',')+' %'):'-')}</table><p class="meta">Les unités spéciales ajustent prudemment les buts attendus (plafond ±4 %). Référence indicative : 21 % en powerplay et 80 % en infériorité.</p></div>
 <div class="grid2">${gk(h,a)}${gk(a,h)}</div>
 <div class="grid2">${but(h)}${but(a)}</div>
 ${adverses(h,a)}
