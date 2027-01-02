@@ -446,8 +446,7 @@ for t in TEAMS:
             })
             ids_equipe.setdefault(t, set()).add(pid)
     except Exception as e:
-        gardiens_equipe[t] = []
-        print(f"Effectif des gardiens indisponible pour {t} :", e)
+        gardiens_equipe[t] = []        print(f"Effectif des gardiens indisponible pour {t} :", e)
 
     time.sleep(0.5)
 
@@ -791,6 +790,18 @@ def detail(t, g, passes, infos_match):
     }
 
 
+def bonus_repos(jours):
+    """Repos utile avec modération ; une très longue pause peut faire perdre le rythme."""
+    if jours <= 0: facteur = 0.965
+    elif jours == 1: facteur = 0.985
+    elif jours in (2, 3): facteur = 1.0
+    elif jours == 4: facteur = 1.012
+    elif jours == 5: facteur = 1.008
+    elif jours == 6: facteur = 1.0
+    else: facteur = max(0.97, 1.0 - 0.01 * min(jours - 6, 3))
+    return round(facteur, 3)
+
+
 def fiche(t, g, home, infos_match):
     passes = [
         x for x in joues
@@ -811,6 +822,7 @@ def fiche(t, g, home, infos_match):
     return {
         "nom": t,
         "repos": repos,
+        "repos_bonus": bonus_repos(repos),
         "coeff": coeff,
         "coeff_mode": coeff_mode,
         "saison": stats(passes, t),
@@ -846,8 +858,7 @@ for g in avenir:
 
     for x in sorted(tous, key=lambda x: x["gameDate"], reverse=True):
         if {x["homeTeam"]["abbrev"], x["awayTeam"]["abbrev"]} != {h, a}:
-            continue
-        b = box(x["id"])
+            continue        b = box(x["id"])
         marqueurs = []
         for c in ("homeTeam", "awayTeam"):
             for k in ("forwards", "defense"):
@@ -906,16 +917,16 @@ for g in avenir:
         if fh.get("tp") and fa.get("tc"):
             tirs_h = (fh["tp"] + fa["tc"]) / 2
             gk_h = tirs_h * (1 - sv_a / 100) * fh["coeff"]
-            buts_h = round(0.6 * base_h + 0.4 * gk_h, 2)
+            buts_h = round((0.6 * base_h + 0.4 * gk_h) * fh["repos_bonus"], 2)
         else:
-            buts_h = round(base_h, 2)
+            buts_h = round(base_h * fh["repos_bonus"], 2)
 
         if fa.get("tp") and fh.get("tc"):
             tirs_a = (fa["tp"] + fh["tc"]) / 2
             gk_a = tirs_a * (1 - sv_h / 100) * fa["coeff"]
-            buts_a = round(0.6 * base_a + 0.4 * gk_a, 2)
+            buts_a = round((0.6 * base_a + 0.4 * gk_a) * fa["repos_bonus"], 2)
         else:
-            buts_a = round(base_a, 2)
+            buts_a = round(base_a * fa["repos_bonus"], 2)
 
         h_plus25 = buts_h >= 2.5
         a_plus25 = buts_a >= 2.5
@@ -936,6 +947,12 @@ for g in avenir:
         signaux = []
         if equipe.get("gk_absent"):
             signaux.append({"emoji": "🧤", "texte": "Gardien majeur incertain ou absent", "niveau": 3})
+        if 4 <= equipe.get("repos", 0) <= 5:
+            signaux.append({"emoji": "😴", "texte": f"Récupération favorable ({equipe['repos']} jours)", "niveau": 1})
+        elif equipe.get("repos", 0) >= 7:
+            signaux.append({"emoji": "⏳", "texte": f"Longue pause ({equipe['repos']} jours) : rythme à retrouver", "niveau": 1})
+        elif equipe.get("repos", 0) == 0:
+            signaux.append({"emoji": "🥵", "texte": "Match sans jour de repos", "niveau": 2})
         if buts is not None and buts >= 3.2:
             signaux.append({"emoji": "🎯", "texte": f"Environ {buts:.1f} buts attendus", "niveau": 3})
         elif buts is not None and buts >= 2.5:
@@ -962,6 +979,9 @@ for g in avenir:
         signaux_globaux.append({"emoji": "🚨", "texte": "Au moins un gardien présente des statistiques fragiles", "niveau": 2})
     if fh["gk_absent"] or fa["gk_absent"]:
         signaux_globaux.append({"emoji": "🚨", "texte": "Changement potentiel important devant le filet", "niveau": 3})
+    if abs(fh["repos"] - fa["repos"]) >= 2:
+        plus_repose = h if fh["repos"] > fa["repos"] else a
+        signaux_globaux.append({"emoji": "🛌", "texte": f"Avantage récupération possible : {plus_repose} (+{abs(fh['repos'] - fa['repos'])} jours)", "niveau": 1})
 
     matchs.append({
         "quand": heure.strftime("%d/%m %H:%M"),
@@ -1055,6 +1075,10 @@ header h1{margin:0 0 6px;font-size:26px;display:flex;align-items:center;gap:10px
 select,input{font-size:15px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--ink)}
 select{flex:1;min-width:260px}
 .grid2{display:grid;grid-template-columns:1fr;gap:14px;margin-top:14px}
+.dashboard-grid{display:grid;grid-template-columns:1fr;gap:12px;align-items:start;margin:14px 0}
+.dashboard-grid .signal-global,.dashboard-grid .classement{margin:0;height:100%}
+.dashboard-grid .signal-global{border-width:1px}
+.dashboard-grid .classement{padding:14px}
 .signal-equipe{border:1px solid var(--border);border-radius:10px;padding:12px;margin:10px 0 16px;background:color-mix(in srgb,var(--card) 92%,var(--accent) 8%)}
 .signal-global{border:2px solid var(--accent);border-radius:12px;padding:14px 16px;margin:18px 0 26px;background:color-mix(in srgb,var(--card) 94%,var(--accent) 6%)}
 .signal-ligne{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
@@ -1070,6 +1094,7 @@ select{flex:1;min-width:260px}
 .info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}
 .info-tile{border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:8px;padding:10px;background:var(--card);font-size:14px}
 .info-tile small{display:block;color:var(--muted);margin-top:6px}
+@media (min-width:760px){.dashboard-grid{grid-template-columns:minmax(0,1.15fr) minmax(280px,.85fr)}}
 @media (min-width:860px){.grid2{grid-template-columns:1fr 1fr}}
 .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:12px}
 .card h2,.card h3{margin:0 0 10px;font-size:17px}
@@ -1110,7 +1135,6 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
   <div class="bar"><select id="m" aria-label="Choisir un match"></select></div>
   <p class="meta">Choisis directement un match dans la liste ci-dessus. Le classement est indépendant.</p>
 </header>
-<section id="classement" class="classement card"></section>
 <div id="d"></div>
 <footer>
   Estimations indicatives, jamais des certitudes. Les liens officiels des 32 équipes sont disponibles. Les publications sociales ne sont intégrées que lorsqu’elles sont réellement récupérées dans les fichiers de sources. Une absence sans motif publié reste indiquée « raison non communiquée ». Les buts incluent la prolongation et les tirs au but. Buts attendus : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
@@ -1133,11 +1157,10 @@ $('m').innerHTML=M.map((m,i)=>{
   return `<option value="${i}">${m.quand} : ${m.h.nom} - ${m.a.nom}${f}</option>`;
 }).join('');
 const classement=[...M.keys()].sort((a,b)=>(M[b].score_signal||0)-(M[a].score_signal||0)).slice(0,5);
-$('classement').innerHTML='<h3>🏆 Classement général — indépendant de la sélection des matchs</h3>'+classement.map(i=>{
+const classementHtml=()=>`<section id="classement" class="classement card"><h3>🏆 Classement général</h3><p class="meta">Top 5 des matchs les plus intéressants — indépendant de la sélection.</p>`+classement.map(i=>{
  const m=M[i],g=(m.signaux_globaux||[]).map(x=>x.emoji).join(' ');
- return `<button type="button" data-match="${i}">${m.quand} · ${m.h.nom} - ${m.a.nom} <strong>(${m.score_signal||0} points)</strong><br><small>${g||'📊 À analyser'} · ${m.h.nom} : ${m.buts_h??'-'} buts / ${m.a.nom} : ${m.buts_a??'-'} buts estimés</small></button>`;
-}).join('');
-document.querySelectorAll('#classement button').forEach(b=>b.onclick=()=>{$('m').value=b.dataset.match;voir()});
+ return `<button type="button" data-match="${i}">${m.quand}<br><span>${ident(m.h)} vs ${ident(m.a)}</span> <strong>(${m.score_signal||0} pts)</strong><br><small>${g||'📊 À analyser'} · ${m.h.nom} : ${m.buts_h??'-'} / ${m.a.nom} : ${m.buts_a??'-'} buts</small></button>`;
+}).join('')+`</section>`;
 
 function pois(l){const p=[Math.exp(-l)];for(let i=1;i<=20;i++)p[i]=p[i-1]*l/i;return p}
 
@@ -1167,6 +1190,12 @@ const face=d=>`<div class="card"><h3>Face-à-face</h3>`+(d.map(x=>`<div class="r
 function voir(){
 const m=M[$('m').value];if(!m){$('d').textContent='Aucun match dans les 7 prochains jours.';return}
 const h=m.h,a=m.a,e=h.repos-a.repos;
+const reposTexte=t=>{
+ const j=t.repos??0, facteur=t.repos_bonus??1, pct=Math.round((facteur-1)*100);
+ if(pct>0)return `+${pct}% (récupération favorable)`;
+ if(pct<0)return `${pct}% (fatigue / longue pause)`;
+ return 'neutre';
+};
 $('flags').innerHTML=[
   m.offensif?`<span class="badge b-prob">🔥 Buts ~${m.buts_combines??'-'}</span>`:'',
   m.h_plus25?`<span class="badge b-ok">🎯 ${h.nom} ~${m.buts_h} buts</span>`:'',
@@ -1179,11 +1208,14 @@ const l=(t,x,y)=>`<tr><th>${t}</th><td>${x}</td><td>${y}</td></tr>`;
 const globaux=(m.signaux_globaux||[]);
 const globalHtml=`<section class="signal-global"><h3>🌐 Signaux globaux du match</h3><div class="signal-ligne">${globaux.map(x=>`<span class="signal-puce">${x.emoji} ${x.texte}</span>`).join('')||'<span class="meta">Pas d’alerte globale particulière.</span>'}</div></section>`;
 $('d').innerHTML=`
-${globalHtml}
+<div class="dashboard-grid">${globalHtml}${classementHtml()}</div>
 ${signauxEquipe(h,m.signaux_h,m.buts_h)}
 ${signauxEquipe(a,m.signaux_a,m.buts_a)}
 <div class="match-ident"><span>${ident(h)}</span><b>VS</b><span>${ident(a)}</span><small>${m.quand}</small></div>
-<div class="card"><div class="rep ${e?'oui':''}"><b>${e?'Plus reposé : '+(e>0?h:a).nom+' (+'+Math.abs(e)+' j)':'Repos égal'}</b> — ${h.nom} : ${h.repos} j, ${a.nom} : ${a.repos} j</div>
+<div class="card"><h3>🛌 Récupération et rythme</h3><div class="info-grid">
+<div class="info-tile"><b>${ident(h)}</b><br>${h.repos} jour(s) de repos<br><strong>${reposTexte(h)}</strong><small>Bonus appliqué aux buts attendus : ×${String(h.repos_bonus??1).replace('.',',')}</small></div>
+<div class="info-tile"><b>${ident(a)}</b><br>${a.repos} jour(s) de repos<br><strong>${reposTexte(a)}</strong><small>Bonus appliqué aux buts attendus : ×${String(a.repos_bonus??1).replace('.',',')}</small></div>
+</div><p class="meta">Le repos aide modérément après 4 à 5 jours. Une pause très longue est légèrement pénalisée pour tenir compte de la perte de rythme.</p>
 <table>${l('',h.nom+' (dom.)',a.nom+' (ext.)')}
 ${l('Facteur lieu (auto)',`×${String(h.coeff).replace('.',',')} <small class="meta">(${h.coeff_mode})</small>`,`×${String(a.coeff).replace('.',',')} <small class="meta">(${a.coeff_mode})</small>`)}
 ${l('Buts marqués, 5 derniers',s(h.cinq,'bp'),s(a.cinq,'bp'))}
@@ -1202,6 +1234,7 @@ ${infos(m.infos)}
 ${face(m.duels)}
 <div class="card"><h3>Cotes 1 N 2 (60 minutes)</h3><div class="cotes"><input id="c0" inputmode="decimal" placeholder="${h.nom}"><input id="c1" inputmode="decimal" placeholder="Nul"><input id="c2" inputmode="decimal" placeholder="${a.nom}"></div><div id="r" style="margin-top:10px"></div></div>`;
 
+document.querySelectorAll('#classement button').forEach(b=>b.onclick=()=>{$('m').value=b.dataset.match;voir()});
 const calc=()=>{
 if(!h.saison||!a.saison)return;
 const moy=(t,k)=>.75*t.saison[k]+.25*t.cinq[k];
@@ -1211,7 +1244,8 @@ if(h.tp&&a.tc)x=.7*x+.3*(h.tp+a.tc)/2*.105;
 if(a.tp&&h.tc)y=.7*y+.3*(a.tp+h.tc)/2*.105;
 const gar=t=>{let v=0,n=0;t.fiches.forEach(f=>{if(f.sv){v+=f.sv*f.chance;n+=f.chance}});return n?Math.min(1.15,Math.max(.85,1+.5*((100-v/n)/10.5-1))):1};
 x*=gar(a);y*=gar(h);
-if(h.repos===0){x*=.95;y*=1.05}if(a.repos===0){y*=.95;x*=1.05}
+x*=h.repos_bonus??1;
+y*=a.repos_bonus??1;
 const P=pois(x),Q=pois(y),r=[0,0,0];let t=0;
 P.forEach((p,i)=>Q.forEach((q,j)=>{r[i>j?0:i===j?1:2]+=p*q;t+=p*q}));
 $('r').innerHTML=[h.nom,'Nul',a.nom].map((n,i)=>{const p=r[i]/t,c=Number($('c'+i).value.replace(',','.'));
