@@ -126,7 +126,7 @@ def infos_nhl_officielles():
     for url in urls:
         try:
             req = urllib.request.Request(
-                url, headers={"User-Agent": "Mozilla/5.0 (compatible; TripleNHL/2.2)"}
+                url, headers={"User-Agent": "Mozilla/5.0 (compatible; TripleNHL/2.3)"}
             )
             with urllib.request.urlopen(req, timeout=25) as r:
                 html = r.read().decode("utf-8", errors="replace")
@@ -161,10 +161,13 @@ def infos_nhl_officielles():
 
 
 def charger_social_local():
+    """Charge un fichier social_feeds.json uniquement s'il contient de vraies entrées."""
     if os.path.exists("social_feeds.json"):
         try:
             with open("social_feeds.json", "r", encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
+            if isinstance(data, dict):
+                return data
         except Exception as e:
             print("social_feeds.json illisible :", e)
     return {}
@@ -298,8 +301,8 @@ def actualites_match_nhl(g, social_data):
 
     for t in abbrevs:
         for entree in social_data.get(t, []):
-            txt = entree.get("texte", "")
-            if txt.startswith("Référentiel officiel"):
+            txt = (entree.get("texte") or "").strip()
+            if not txt or txt.startswith("Référentiel officiel"):
                 continue
             items.append({
                 "statut": entree.get("statut", classer_info_nhl(txt)),
@@ -307,7 +310,7 @@ def actualites_match_nhl(g, social_data):
                 "texte_en": txt,
                 "source": entree.get("source", f"Compte officiel {t}"),
                 "date": entree.get("date", date_source),
-                "url": entree.get("url", SOCIAL_TEAMS.get(t, {}).get("x", "#"))
+                "url": entree.get("url", SOCIAL_TEAMS.get(t, {}).get("web", "#"))
             })
 
     return items
@@ -414,11 +417,9 @@ def coeff_lieu(t, home):
     act_lieu = [x for x in actuels if side(x, t)[0] == home]
     prec_lieu = [x for x in prec if side(x, t)[0] == home]
 
-    st_act = stats(actuels, t)
     st_act_l = stats(act_lieu, t)
     st_prec_l = stats(prec_lieu, t)
 
-    # Vérifier s'il y a un gros écart entre saison en cours et saison précédente
     ecart_important = False
     if st_act_l and st_prec_l and st_act_l["n"] >= 5:
         if abs(st_act_l["bp"] - st_prec_l["bp"]) >= 0.75:
@@ -443,7 +444,6 @@ def coeff_lieu(t, home):
         return defaut, "défaut"
 
     ratio = st_lieu["bp"] / st_glob["bp"]
-    # Lissage progressif vers la moyenne NHL (defaut) selon la taille de l'échantillon
     poids = min(1.0, st_lieu["n"] / 20.0)
     coeff = poids * ratio + (1.0 - poids) * defaut
     coeff = max(0.88, min(1.14, coeff))
@@ -498,7 +498,8 @@ def detail(t, g, passes, infos_match):
     )
     texte_global_nhl = "\n".join(donnees_nhl[0]) if donnees_nhl[0] else ""
     texte_social_equipe = "\n".join(
-        x.get("texte", "") for x in social_data.get(t, [])
+        (x.get("texte") or "") for x in social_data.get(t, [])
+        if not (x.get("texte") or "").startswith("Référentiel officiel")
     )
 
     fiches = []
@@ -600,6 +601,37 @@ def detail(t, g, passes, infos_match):
 
     buteurs = sorted(buteurs, key=lambda b: -b["chance"])[:6]
 
+    defenseurs_off = []
+    for p in compo.get("defense", []):
+        i = p.get("playerId")
+        m = [
+            q for r in recents
+            for q in r[0].get("defense", [])
+            if q.get("playerId") == i
+        ]
+        if not m:
+            continue
+        tirs = sum(q.get("sog", q.get("shots", 0)) for q in m) / len(m)
+        buts = sum(q.get("goals", 0) for q in m)
+        if buts < 1 and tirs < 1.8:
+            continue
+        x = xg.get(i)
+        xg_par_m = (x[0] / x[2]) if (x and x[2]) else (tirs * 0.065)
+        score_off = 0.45 * (buts / len(m)) + 0.35 * xg_par_m + 0.2 * (tirs * 0.065)
+        defenseurs_off.append({
+            "id": i,
+            "photo": photo_url(t, i),
+            "nom": p.get("name", {}).get("default", "?"),
+            "chance": round(100 * (1 - math.exp(-max(0.0, score_off)))),
+            "buts": buts,
+            "n": len(m),
+            "tirs": round(tirs, 1),
+            "xg": round(x[0], 1) if x else None,
+            "reels": int(x[1]) if x else None,
+            "retard": bool(x and x[0] - x[1] >= 1.0)
+        })
+    defenseur_off = max(defenseurs_off, key=lambda d: (d["chance"], d["tirs"]), default=None)
+
     total = sum(f["poids"] for f in fiches)
     connu = any(f["sur"] for f in fiches)
     for f in fiches:
@@ -636,7 +668,7 @@ def detail(t, g, passes, infos_match):
         )
         if c < 50:
             gk_absent = True
-            motif_txt = f" Motif : {raison_meilleur}." if raison_meilleur else " Motif non publié par NHL.com."
+            motif_txt = f" Motif : {raison_meilleur}." if raison_meilleur else ""
             alerte = (
                 f"🧤 {nom}, meilleur % d'arrêts de l'équipe, "
                 f"risque de ne pas jouer (chance estimée {c} %).{motif_txt}"
@@ -655,6 +687,7 @@ def detail(t, g, passes, infos_match):
 
     return {
         "buteurs": buteurs,
+        "defenseur_off": defenseur_off,
         "alerte": alerte,
         "gk_absent": gk_absent,
         "fiches": fiches,
@@ -922,7 +955,7 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
 </header>
 <div id="d"></div>
 <footer>
-  Estimations indicatives, jamais des certitudes. L'avantage domicile/extérieur est calculé automatiquement sur une saison glissante (saison précédente écartée en cas de gros écart). Les informations d’effectif croisent NHL.com et les comptes officiels des 32 équipes lorsqu'ils sont fournis. 0 % de chance reste une estimation de titularisation. Les buts incluent prolongation et tirs au but. Expected goals : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
+  Estimations indicatives, jamais des certitudes. Les réseaux sociaux des 32 équipes ne sont pas aspirés automatiquement : seuls les liens officiels et les éventuelles entrées vérifiées de social_feeds.json sont affichés. 0 % de chance reste une estimation de titularisation. Les buts incluent prolongation et tirs au but. Expected goals : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
 </footer>
 </div>
 <script>
@@ -947,16 +980,22 @@ function pois(l){const p=[Math.exp(-l)];for(let i=1;i<=20;i++)p[i]=p[i-1]*l/i;re
 const gk=(t,o)=>`<div class="card"><h3>Gardiens ${t.nom}</h3>${t.alerte?`<p class="al">${t.alerte}</p>`:''}<p class="meta">En face : ${o.nom}, ${s(o,'tp')} tirs cadrés par match</p>`+
 t.fiches.map(f=>`<div class="rep ${f.sur?'oui':''}"><div class="player">${avatar(f.photo,f.nom)}<div><b>${f.nom}</b> : ${f.sur?'titulaire annoncé':`<span class="meta">${f.chance} % de chance</span>`}${f.raison?`<br><span class="al">Raison : ${f.raison}</span>`:''}<br><b>${s(f,'moy')} arrêts / match</b> (10 derniers) · ${f.sv??'-'} % saison</div></div><small>${f.matchs.join(' · ')||'Pas joué récemment'}</small></div>`).join('')+`</div>`;
 
+const defOff=t=>{
+  const d=t.defenseur_off;
+  if(!d)return '';
+  return `<div class="rep oui"><small>Défenseur offensif</small><div class="player" style="margin-top:4px">${avatar(d.photo,d.nom)}<div><b>${d.nom} : ${d.chance} %</b> (cote juste ${(100/Math.max(1,d.chance)).toFixed(2)})<br>${d.buts} buts sur ${d.n} matchs, ${d.tirs} tirs cadrés/match<br><small>${d.xg===null?'xG indisponibles':`Saison : ${d.reels} buts pour ${d.xg} attendus`}${d.retard?' <span class="al">sous ses buts attendus</span>':''}</small></div></div></div>`;
+};
+
 const but=t=>`<div class="card"><h3>Buteurs à tenter ${t.nom}</h3>`+
-t.buteurs.map(b=>`<div class="rep"><div class="player">${avatar(b.photo,b.nom)}<div><b>${b.nom} : ${b.chance} %</b> (cote juste ${(100/b.chance).toFixed(2)})<br>${b.buts} buts sur ${b.n} matchs, ${b.tirs} tirs cadrés/match<br><small>${b.xg===null?'xG indisponibles':`Saison : ${b.reels} buts pour ${b.xg} attendus`}${b.retard?' <span class="al">sous ses buts attendus</span>':''}</small></div></div></div>`).join('')+`</div>`;
+t.buteurs.map(b=>`<div class="rep"><div class="player">${avatar(b.photo,b.nom)}<div><b>${b.nom} : ${b.chance} %</b> (cote juste ${(100/b.chance).toFixed(2)})<br>${b.buts} buts sur ${b.n} matchs, ${b.tirs} tirs cadrés/match<br><small>${b.xg===null?'xG indisponibles':`Saison : ${b.reels} buts pour ${b.xg} attendus`}${b.retard?' <span class="al">sous ses buts attendus</span>':''}</small></div></div></div>`).join('')+defOff(t)+`</div>`;
 
 const adverses=(h,a)=>`<div class="card discret"><details><summary>Espace discret — Joueurs adverses à surveiller (${a.nom} face à ${h.nom} & vice-versa)</summary><div class="grid2">`+
 [a,h].map(t=>`<div><p><b>${t.nom}</b></p>`+t.buteurs.slice(0,4).map(b=>`<div class="rep"><div class="player">${avatar(b.photo,b.nom)}<div><b>${b.nom}</b> · ${b.chance} % (${b.tirs} tirs/m)</div></div></div>`).join('')+`</div>`).join('')+`</div></details></div>`;
 
 const compo=t=>`<div class="card"><h3>${t.officielle?'Compo publiée':'Compo probable'} ${t.nom}</h3><p class="meta">${t.officielle?'':'Joueurs du dernier match, '}classés par temps de jeu.</p><div class="g">${t.compo.forwards.map(n=>`<span>${n}</span>`).join('')}</div><p><b>Défense</b></p><div class="g">${t.compo.defense.map(n=>`<span>${n}</span>`).join('')}</div><div class="links" style="margin-top:8px"><a href="${t.social.x||'#'}" target="_blank" rel="noopener">X officiel ${t.nom}</a><a href="${t.social.web||'#'}" target="_blank" rel="noopener">Site officiel ${t.nom}</a></div></div>`;
 
-const infos=d=>`<div class="card"><h3>Infos & recoupement — NHL.com / Réseaux officiels</h3>`+
-(d.length?d.map(x=>`<div class="rep">${badge(x.statut)}${x.texte}<br><small>${x.date} · <a href="${x.url}" target="_blank" rel="noopener">${x.source}</a></small></div>`).join(''):'<div class="rep">Aucune information officielle publiée pour cette affiche dans le rapport NHL.com du jour. Le site ne devine pas les absences.</div>')+`</div>`;
+const infos=d=>`<div class="card"><h3>Infos & recoupement — NHL.com / Sources vérifiées</h3>`+
+(d.length?d.map(x=>`<div class="rep">${badge(x.statut)}${x.texte}<br><small>${x.date} · <a href="${x.url}" target="_blank" rel="noopener">${x.source}</a></small></div>`).join(''):'<div class="rep">Aucune information officielle publiée pour cette affiche. Le site ne devine pas les absences.</div>')+`</div>`;
 
 const face=d=>`<div class="card"><h3>Face-à-face</h3>`+(d.map(x=>`<div class="rep ${x.ancien?'vieux':''}"><small>${x.date}${x.ancien?' · SAISON PASSÉE':''}</small><br><b>${x.score}</b><br><small>${x.buteurs}</small></div>`).join('')||'<p>Aucune rencontre trouvée</p>')+`</div>`;
 
@@ -1022,4 +1061,3 @@ with open("site/index.html", "w", encoding="utf-8") as f:
         .replace("__TEST__", test)
         .replace("__DATA__", json.dumps(matchs, ensure_ascii=False))
     )
-
