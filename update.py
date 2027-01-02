@@ -501,12 +501,31 @@ def classer_info_nhl(texte):
     return "INCONNU"
 
 
+_CACHE_TRADUCTIONS = {}
+_DERNIERE_REQUETE_TRADUCTION = 0.0
+_TRADUCTION_PAUSE_JUSQUA = 0.0
+
+
 def traduire_fr(texte):
-    """Traduit les informations NHL en français sans jamais perdre le texte source."""
+    """Traduit en français avec cache et limitation des appels au service gratuit."""
+    global _DERNIERE_REQUETE_TRADUCTION, _TRADUCTION_PAUSE_JUSQUA
     if not texte:
         return texte
     original = " ".join(str(texte).split())
+    if original in _CACHE_TRADUCTIONS:
+        return _CACHE_TRADUCTIONS[original]
+
+    # Après une limitation 429, on suspend les nouveaux appels plutôt que
+    # de marteler le service. Le texte source reste toujours disponible.
+    if time.monotonic() < _TRADUCTION_PAUSE_JUSQUA:
+        resultat = "Traduction indisponible — texte original : " + original
+        _CACHE_TRADUCTIONS[original] = resultat
+        return resultat
+
     try:
+        attente = 1.1 - (time.monotonic() - _DERNIERE_REQUETE_TRADUCTION)
+        if attente > 0:
+            time.sleep(attente)
         url = (
             "https://translate.googleapis.com/translate_a/single"
             "?client=gtx&sl=auto&tl=fr&dt=t&q=" + quote(original)
@@ -514,6 +533,7 @@ def traduire_fr(texte):
         req = urllib.request.Request(
             url, headers={"User-Agent": "Mozilla/5.0 (compatible; TripleNHL/2.3)"}
         )
+        _DERNIERE_REQUETE_TRADUCTION = time.monotonic()
         with urllib.request.urlopen(req, timeout=12) as r:
             data = json.load(r)
         traduit = "".join(
@@ -523,7 +543,6 @@ def traduire_fr(texte):
         if not traduit or traduit.casefold() == original.casefold():
             raise ValueError("Traduction vide ou identique au texte source")
 
-        # Vocabulaire hockey : formulations françaises stables pour les termes fréquents.
         corrections = (
             (r"\bjour après jour\b", "au jour le jour"),
             (r"\bdécision au moment du match\b", "décision juste avant le match"),
@@ -534,11 +553,36 @@ def traduire_fr(texte):
         )
         for motif, remplacement in corrections:
             traduit = re.sub(motif, remplacement, traduit, flags=re.IGNORECASE)
+        _CACHE_TRADUCTIONS[original] = traduit
         return traduit
     except Exception as e:
+        if "429" in str(e):
+            _TRADUCTION_PAUSE_JUSQUA = time.monotonic() + 60
         print("Traduction automatique indisponible :", e)
-        # Le texte original reste visible et est clairement identifié comme non traduit.
-        return "Traduction indisponible — texte original : " + original
+        resultat = "Traduction indisponible — texte original : " + original
+        _CACHE_TRADUCTIONS[original] = resultat
+        return resultat
+
+
+def traduire_blessure_cbs(texte):
+    """Traduit localement les motifs et statuts CBS les plus courants."""
+    resultat = str(texte or "")
+    corrections = (
+        (r"\bupper body\b", "haut du corps"),
+        (r"\blower body\b", "bas du corps"),
+        (r"\binjured reserve\b", "liste des blessés"),
+        (r"\blong.term injured reserve\b", "liste des blessés longue durée"),
+        (r"\bday.to.day\b", "au jour le jour"),
+        (r"\bquestionable\b", "incertain"),
+        (r"\bundisclosed\b", "non divulgué"),
+        (r"\billness\b", "maladie"),
+        (r"\bconcussion\b", "commotion cérébrale"),
+        (r"\bout\b", "absent"),
+        (r"\bexpected to return\b", "retour attendu"),
+    )
+    for motif, remplacement in corrections:
+        resultat = re.sub(motif, remplacement, resultat, flags=re.IGNORECASE)
+    return resultat
 
 
 def extraire_raison_absence(texte, nom_gardien, equipe_abbrev=None, prenom_complet=None):
@@ -657,10 +701,11 @@ def actualites_match_nhl(g, social_data):
         if entree.get("equipe") in abbrevs:
             items.append({
                 "statut": "INCONNU",
-                "texte": traduire_fr(
+                "texte": (
                     f"Signal CBS Sports à recouper — {entree.get('joueur', 'Joueur')} "
-                    f"({entree.get('position', '?')}) : {entree.get('blessure', 'motif non précisé')}, "
-                    f"{entree.get('statut_source', 'statut non précisé')}. "
+                    f"({entree.get('position', '?')}) : "
+                    f"{traduire_blessure_cbs(entree.get('blessure', 'motif non précisé'))}, "
+                    f"{traduire_blessure_cbs(entree.get('statut_source', 'statut non précisé'))}. "
                     "Information secondaire, non confirmée par le club."
                 ),
                 "texte_en": (
