@@ -403,7 +403,9 @@ def collecter_actualites_nhl(matchs_a_venir):
             titre_min = titre.casefold()
             concerne = [e for e in equipes if any(n.casefold() in titre_min for n in TEAM_NAMES.get(e, ()) if len(n) > 3)]
             resultat.append({
-                "statut": classer_info_nhl(titre), "texte": titre,
+                "statut": classer_info_nhl(titre),
+                "texte": traduire_fr(titre),
+                "texte_en": titre,
                 "source": "NHL.com — actualités officielles",
                 "date": "Date publiée sur NHL.com", "url": lien, "equipes": concerne
             })
@@ -629,10 +631,12 @@ def actualites_match_nhl(g, social_data):
     for entree in social_data.get("NHL", []):
         equipes_article = entree.get("equipes", [])
         texte_article = str(entree.get("texte", "")).casefold()
-        if any(t in equipes_article for t in abbrevs) or "status report" in texte_article:
+        texte_original = str(entree.get("texte_en", entree.get("texte", ""))).casefold()
+        if any(t in equipes_article for t in abbrevs) or "status report" in texte_original or "rapport de statut" in texte_article:
             items.append({
                 "statut": entree.get("statut", "INCONNU"), "texte": entree.get("texte", ""),
-                "texte_en": entree.get("texte", ""), "source": entree.get("source", "NHL.com"),
+                "texte_en": entree.get("texte_en", entree.get("texte", "")),
+                "source": entree.get("source", "NHL.com"),
                 "date": entree.get("date", date_source), "url": entree.get("url", "https://www.nhl.com/news/")
             })
 
@@ -640,15 +644,20 @@ def actualites_match_nhl(g, social_data):
         if entree.get("equipe") in abbrevs:
             items.append({
                 "statut": "INCONNU",
-                "texte": (
+                "texte": traduire_fr(
                     f"Signal CBS Sports à recouper — {entree.get('joueur', 'Joueur')} "
                     f"({entree.get('position', '?')}) : {entree.get('blessure', 'motif non précisé')}, "
                     f"{entree.get('statut_source', 'statut non précisé')}. "
                     "Information secondaire, non confirmée par le club."
                 ),
-                "texte_en": entree.get("joueur", ""),
+                "texte_en": (
+                    f"CBS Sports signal to cross-check — {entree.get('joueur', 'Player')} "
+                    f"({entree.get('position', '?')}) : {entree.get('blessure', 'reason not specified')}, "
+                    f"{entree.get('statut_source', 'status not specified')}. "
+                    "Secondary information, not confirmed by the team."
+                ),
                 "source": entree.get("source", "CBS Sports — signal secondaire"),
-                "date": entree.get("date", date_source),
+                "date": traduire_fr(entree.get("date", date_source)),
                 "url": entree.get("url", "https://www.cbssports.com/nhl/injuries/daily/")
             })
 
