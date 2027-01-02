@@ -6,7 +6,7 @@ on:
     - cron: "17 * * * *"
 concurrency:
   group: pages-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 permissions:
   contents: read
   pages: write
