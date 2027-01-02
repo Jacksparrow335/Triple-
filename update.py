@@ -790,7 +790,15 @@ def charger_stats_speciales():
     saison = int(f"{debut}{debut + 1}")
     # L'API Stats NHL accepte directement ce filtre Cayenne.
     # On évite les paramètres secondaires qui peuvent provoquer un HTTP 400.
-    params = {"cayenneExp": f"seasonId={saison} and gameTypeId=2"}
+    params = {
+        "isAggregate": "false",
+        "isGame": "false",
+        "start": 0,
+        "limit": 50,
+        "sort": "points",
+        "factCayenneExp": "gamesPlayed>=1",
+        "cayenneExp": f"seasonId={saison} and gameTypeId=2"
+    }
     url = "https://api.nhle.com/stats/rest/en/team/summary?" + urlencode(params)
     try:
         req = urllib.request.Request(
