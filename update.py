@@ -1775,7 +1775,7 @@ def charger_football_ligue1():
             m for m in matchs_saison
             if not m["played"]
             and m["date_utc"] >= maintenant - timedelta(hours=3)
-            and m["date_utc"] <= maintenant + timedelta(days=7)
+            and m["date_utc"] < fin_periode
         ], key=lambda m: m["date_utc"])
         if not joues:
             raise ValueError("Aucun résultat terminé disponible pour calculer les statistiques.")
@@ -2191,7 +2191,7 @@ function renderFootball(){
  }
  const matches=FOOT.matches||[], classement=FOOT.classement||[];
  const lignes=classement.map(t=>'<tr><td>'+t.position+'</td><td><b>'+echapper(t.nom)+'</b></td><td>'+t.joues+'</td><td>'+t.victoires+'-'+t.nuls+'-'+t.defaites+'</td><td>'+t.bp+':'+t.bc+'</td><td>'+(t.diff>0?'+':'')+t.diff+'</td><td><b>'+t.points+'</b></td><td>'+echapper(t.forme||'-')+'</td></tr>').join('');
- panel.innerHTML='<div class="card"><h2>⚽ Ligue 1 '+echapper(FOOT.saison||'')+'</h2><p class="meta">Données mises à jour : '+echapper(FOOT.maj||'non précisée')+' · Source : '+echapper(FOOT.source||'')+'</p><div class="bar"><select id="footballMatchSelect" aria-label="Choisir un match de Ligue 1">'+matches.map((m,i)=>'<option value="'+i+'">'+echapper(m.date)+' — '+echapper(m.home)+' - '+echapper(m.away)+'</option>').join('')+'</select></div>'+(matches.length?'':'<p>Aucun match dans les 7 prochains jours.</p>')+'</div>'+
+ panel.innerHTML='<div class="card"><h2>⚽ Ligue 1 '+echapper(FOOT.saison||'')+'</h2><p class="meta">Données mises à jour : '+echapper(FOOT.maj||'non précisée')+' · Source : '+echapper(FOOT.source||'')+'</p><div class="bar"><select id="footballMatchSelect" aria-label="Choisir parmi tous les matchs à venir de Ligue 1">'+matches.map((m,i)=>'<option value="'+i+'">'+echapper(m.date)+' — '+echapper(m.home)+' - '+echapper(m.away)+'</option>').join('')+'</select></div>'+(matches.length?'':'<p>Aucun match dans les 7 prochains jours.</p>')+'</div>'+
  '<div class="card"><h3>🏆 Classement Ligue 1</h3><div style="overflow-x:auto"><table><thead><tr><th>#</th><th>Équipe</th><th>J</th><th>V-N-D</th><th>BP:BC</th><th>Diff.</th><th>Pts</th><th>5 derniers</th></tr></thead><tbody>'+lignes+'</tbody></table></div></div><div id="footballMatchDetail"></div>'+
  '<div class="card"><h3>Sources et limites</h3><p class="meta">Résultats, calendrier et classement calculé : ESPN (flux public). Référence officielle : site de la Ligue 1.</p><p><a href="'+echapper(FOOT.officiel_url)+'" target="_blank" rel="noopener">Ligue1.com — site officiel</a> · <a href="'+echapper(FOOT.source_url)+'" target="_blank" rel="noopener">ESPN — Ligue 1</a></p><p class="meta">Les xG, blessures, suspensions et compositions ne sont pas fournis par ce flux : ils restent indiqués comme indisponibles plutôt que supposés.</p></div>';
  if(matches.length){
