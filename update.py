@@ -463,6 +463,13 @@ avenir = [
 donnees_nhl = infos_nhl_officielles()
 social_data = charger_social_local()
 
+# Historique des matchs officiels NHL : saison actuelle + saison précédente.
+# Les saisons sont séparées pour exclure la pause estivale.
+historique_repos = [
+    g for g in list(anciens.values()) + joues
+    if g.get("gameType") == 2 and g.get("gameState") in ("OFF", "FINAL")
+]
+
 
 def side(g, t):
     home = g["homeTeam"]["abbrev"] == t
@@ -805,6 +812,52 @@ def bonus_defense_repos(jours):
     return 1.02 if jours <= 0 else 1.0
 
 
+def facteurs_repos_personnalises(equipe, repos):
+    """Analyse les résultats officiels de l'équipe après 3 jours de repos ou plus.
+    Minimum 4 matchs comparables, régression vers la moyenne et plafond +/- 1,5 %.
+    """
+    if repos < 3 or repos > 10:
+        return 1.0, 1.0, 0
+
+    par_saison = {}
+    for match in historique_repos:
+        if equipe not in (match["homeTeam"]["abbrev"], match["awayTeam"]["abbrev"]):
+            continue
+        saison = str(match.get("id", ""))[:4]
+        if saison:
+            par_saison.setdefault(saison, []).append(match)
+
+    comparables, tous_matchs = [], []
+    for rencontres in par_saison.values():
+        rencontres.sort(key=lambda x: x.get("startTimeUTC", x["gameDate"]))
+        precedent = None
+        for match in rencontres:
+            tous_matchs.append(match)
+            jour = date.fromisoformat(match["gameDate"])
+            if precedent is not None:
+                jours_libres = (jour - precedent).days - 1
+                if 3 <= jours_libres <= 10:
+                    _, bp, bc, _ = side(match, equipe)
+                    comparables.append((bp, bc))
+            precedent = jour
+
+    n = len(comparables)
+    if n < 4 or not tous_matchs:
+        return 1.0, 1.0, n
+    reference = stats(tous_matchs, equipe)
+    if not reference or not reference["bp"] or not reference["bc"]:
+        return 1.0, 1.0, n
+
+    bp_repos = sum(x[0] for x in comparables) / n
+    bc_repos = sum(x[1] for x in comparables) / n
+    confiance = n / (n + 10)
+    attaque = 1 + ((bp_repos / reference["bp"]) - 1) * confiance
+    defense = 1 + ((bc_repos / reference["bc"]) - 1) * confiance
+    attaque = max(0.985, min(1.015, attaque))
+    defense = max(0.985, min(1.015, defense))
+    return round(attaque, 4), round(defense, 4), n
+
+
 def fiche(t, g, home, infos_match):
     passes = [
         x for x in joues
@@ -820,12 +873,19 @@ def fiche(t, g, home, infos_match):
     repos = max(0, repos)
 
     coeff, coeff_mode = coeff_lieu(t, home)
+    repos_bonus = bonus_repos(repos)
+    repos_defense = bonus_defense_repos(repos)
+    repos_echantillon = 0
+    # Le premier match d'une saison reste neutre : la pause estivale n'est pas comparable.
+    if avant and repos >= 3:
+        repos_bonus, repos_defense, repos_echantillon = facteurs_repos_personnalises(t, repos)
 
     return {
         "nom": t,
         "repos": repos,
-        "repos_bonus": bonus_repos(repos),
-        "repos_defense": bonus_defense_repos(repos),
+        "repos_bonus": repos_bonus,
+        "repos_defense": repos_defense,
+        "repos_echantillon": repos_echantillon,
         "coeff": coeff,
         "coeff_mode": coeff_mode,
         "saison": stats(passes, t),
@@ -1205,7 +1265,7 @@ const reposTexte=t=>{
  const j=t.repos??0, facteur=t.repos_bonus??1, pct=Math.round((facteur-1)*100);
  if(j===0)return 'back-to-back : fatigue légère prise en compte';
  if(j===2)return '2 jours de repos : petit avantage estimé';
- if(j>=3)return 'repos prolongé : effet neutre par défaut';
+ if(j>=3)return t.repos_echantillon>=4?'3+ jours : ajustement selon '+t.repos_echantillon+' matchs NHL de l’équipe':'3+ jours : neutre, historique équipe insuffisant';
  if(pct<0)return `${pct}% (fatigue)`;
  return 'neutre';
 };
@@ -1224,9 +1284,9 @@ $('d').innerHTML=`
 <div class="dashboard-grid">${globalHtml}${classementHtml()}</div>
 <div class="match-ident"><span>${ident(h)}</span><b>VS</b><span>${ident(a)}</span><small>${m.quand}</small></div>
 <div class="card"><h3>🛌 Récupération et rythme</h3><div class="info-grid">
-<div class="info-tile repos-avantage" style="${h.repos>a.repos?"border:2px solid var(--ok)":""}"><b>${ident(h)}</b><span class="repos-nombre">${h.repos} jour(s)</span><br><b>de repos</b><br><strong>${reposTexte(h)}</strong><small>Attaque ×${String(h.repos_bonus??1).replace('.',',')} · Défense ×${String(h.repos_defense??1).replace('.',',')}</small></div>
-<div class="info-tile repos-avantage" style="${a.repos>h.repos?"border:2px solid var(--ok)":""}"><b>${ident(a)}</b><span class="repos-nombre">${a.repos} jour(s)</span><br><b>de repos</b><br><strong>${reposTexte(a)}</strong><small>Attaque ×${String(a.repos_bonus??1).replace('.',',')} · Défense ×${String(a.repos_defense??1).replace('.',',')}</small></div>
-</div><p class="meta"><strong>${h.repos===a.repos?"Repos identique pour les deux équipes.":`Avantage récupération : ${h.repos>a.repos?h.nom:a.nom} (+${Math.abs(h.repos-a.repos)} jour(s)).`}</strong></p><p class="meta">En NHL, 1 jour de repos est courant. Le facteur agit surtout sur les matchs consécutifs : légère baisse offensive et légère hausse des buts concédés. 2 jours donnent un très petit avantage ; 3 jours ou plus restent neutres faute de preuve solide d’un effet supplémentaire.</p>
+<div class="info-tile ${h.repos>a.repos?"repos-avantage":""}"><b>${ident(h)}</b><span class="repos-nombre">${h.repos} jour(s)</span><br><b>de repos</b><br><strong>${reposTexte(h)}</strong><small>Attaque ×${String(h.repos_bonus??1).replace('.',',')} · Défense ×${String(h.repos_defense??1).replace('.',',')}</small></div>
+<div class="info-tile ${a.repos>h.repos?"repos-avantage":""}"><b>${ident(a)}</b><span class="repos-nombre">${a.repos} jour(s)</span><br><b>de repos</b><br><strong>${reposTexte(a)}</strong><small>Attaque ×${String(a.repos_bonus??1).replace('.',',')} · Défense ×${String(a.repos_defense??1).replace('.',',')}</small></div>
+</div><p class="meta"><strong>${h.repos===a.repos?"Repos identique pour les deux équipes.":`Avantage récupération : ${h.repos>a.repos?h.nom:a.nom} (+${Math.abs(h.repos-a.repos)} jour(s)).`}</strong></p><p class="meta">Les données NHL globales ne montrent pas d’avantage net après 3 jours ou plus. Le modèle reste neutre par défaut ; il ajuste chaque équipe seulement si au moins 4 matchs comparables de son historique officiel sont disponibles (effet plafonné à ±1,5 %).</p>
 <table>${l('',h.nom+' (dom.)',a.nom+' (ext.)')}
 ${l('Facteur lieu (auto)',`×${String(h.coeff).replace('.',',')} <small class="meta">(${h.coeff_mode})</small>`,`×${String(a.coeff).replace('.',',')} <small class="meta">(${a.coeff_mode})</small>`)}
 ${l('Buts marqués, 5 derniers',s(h.cinq,'bp'),s(a.cinq,'bp'))}
