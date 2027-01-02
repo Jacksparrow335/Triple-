@@ -241,6 +241,77 @@ class LiensActualitesEquipe(HTMLParser):
             self.current = None
 
 
+
+class TableauBlessuresCBS(HTMLParser):
+    """Lit le tableau public CBS Sports sans confondre ses données avec une annonce officielle."""
+    def __init__(self):
+        super().__init__()
+        self.items = []
+        self.date_section = ""
+        self.in_heading = False
+        self.heading = []
+        self.in_row = False
+        self.in_cell = False
+        self.in_anchor = False
+        self.row = []
+        self.cell_text = []
+        self.anchor_text = []
+        self.cell_links = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("h3", "h4"):
+            self.in_heading = True
+            self.heading = []
+        elif tag == "tr":
+            self.in_row = True
+            self.row = []
+        elif tag in ("td", "th") and self.in_row:
+            self.in_cell = True
+            self.cell_text = []
+            self.cell_links = []
+        elif tag == "a" and self.in_cell:
+            self.in_anchor = True
+            self.anchor_text = []
+
+    def handle_data(self, data):
+        if self.in_heading:
+            self.heading.append(data.strip())
+        if self.in_cell and data.strip():
+            self.cell_text.append(data.strip())
+        if self.in_anchor and data.strip():
+            self.anchor_text.append(data.strip())
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.in_anchor:
+            valeur = " ".join(self.anchor_text).strip()
+            if valeur:
+                self.cell_links.append(valeur)
+            self.in_anchor = False
+        elif tag in ("td", "th") and self.in_cell:
+            self.row.append({
+                "texte": " ".join(self.cell_text).strip(),
+                "liens": self.cell_links[:]
+            })
+            self.in_cell = False
+        elif tag == "tr" and self.in_row:
+            valeurs = [c.get("texte", "") for c in self.row]
+            if len(valeurs) >= 5 and valeurs[0].upper() not in ("TEAM", "PLAYER"):
+                equipe = (self.row[0].get("liens") or [valeurs[0]])[0].upper()
+                joueur_liens = self.row[1].get("liens", [])
+                joueur = joueur_liens[-1] if joueur_liens else valeurs[1]
+                self.items.append({
+                    "equipe_source": equipe,
+                    "joueur": joueur,
+                    "position": valeurs[2],
+                    "blessure": valeurs[3],
+                    "statut_source": valeurs[4],
+                    "date": self.date_section
+                })
+            self.in_row = False
+        elif tag in ("h3", "h4") and self.in_heading:
+            self.date_section = " ".join(self.heading).strip()
+            self.in_heading = False
+
 def collecter_actualites_equipes(matchs_a_venir):
     """Collecte gratuitement les annonces publiées sur les pages NHL officielles des clubs."""
     equipes = sorted({
@@ -341,6 +412,56 @@ def collecter_actualites_nhl(matchs_a_venir):
         return resultat
     except Exception as e:
         print("Flux national NHL.com indisponible :", e)
+        return []
+
+
+def collecter_blessures_cbs(matchs_a_venir):
+    """Ajoute les absences CBS comme signaux secondaires à recouper avec les clubs."""
+    url = "https://www.cbssports.com/nhl/injuries/daily/"
+    correspondance = {
+        "LV": "VGK", "NJ": "NJD", "TB": "TBL", "MON": "MTL",
+        "CLB": "CBJ", "LA": "LAK", "SJ": "SJS"
+    }
+    equipes = {g[c]["abbrev"] for g in matchs_a_venir for c in ("homeTeam", "awayTeam")}
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; TripleNHL/2.3)"})
+        with urllib.request.urlopen(req, timeout=18) as reponse:
+            html = reponse.read().decode("utf-8", errors="replace")
+        parser = TableauBlessuresCBS()
+        parser.feed(html)
+        aujourd_hui = datetime.now(ZoneInfo("America/New_York")).date()
+        resultat = []
+        for entree in parser.items:
+            equipe = correspondance.get(entree["equipe_source"], entree["equipe_source"])
+            if equipe not in equipes:
+                continue
+            # Les raisons personnelles ou non médicales ne sont pas reprises.
+            if entree["blessure"].casefold() in ("personal", "not injury related"):
+                continue
+            date_entree = None
+            for fmt in ("%A, %B %d, %Y", "%B %d, %Y"):
+                try:
+                    date_entree = datetime.strptime(entree["date"], fmt).date()
+                    break
+                except ValueError:
+                    pass
+            if date_entree and (aujourd_hui - date_entree).days > 3:
+                continue
+            statut = entree["statut_source"]
+            resultat.append({
+                "equipe": equipe,
+                "joueur": entree["joueur"],
+                "position": entree["position"],
+                "blessure": entree["blessure"],
+                "statut_source": statut,
+                "date": entree["date"] or "Date non indiquée",
+                "source": "CBS Sports — signal secondaire à confirmer",
+                "url": url
+            })
+        print(f"Signal secondaire CBS Sports : {len(resultat)} absences récentes")
+        return resultat
+    except Exception as e:
+        print("Tableau CBS Sports indisponible :", e)
         return []
 
 def classer_info_nhl(texte):
@@ -491,6 +612,22 @@ def actualites_match_nhl(g, social_data):
                 "date": entree.get("date", date_source), "url": entree.get("url", "https://www.nhl.com/news/")
             })
 
+    for entree in social_data.get("CBS", []):
+        if entree.get("equipe") in abbrevs:
+            items.append({
+                "statut": "INCONNU",
+                "texte": (
+                    f"Signal CBS Sports à recouper — {entree.get('joueur', 'Joueur')} "
+                    f"({entree.get('position', '?')}) : {entree.get('blessure', 'motif non précisé')}, "
+                    f"{entree.get('statut_source', 'statut non précisé')}. "
+                    "Information secondaire, non confirmée par le club."
+                ),
+                "texte_en": entree.get("joueur", ""),
+                "source": entree.get("source", "CBS Sports — signal secondaire"),
+                "date": entree.get("date", date_source),
+                "url": entree.get("url", "https://www.cbssports.com/nhl/injuries/daily/")
+            })
+
     for t in abbrevs:
         for entree in social_data.get(t, []):
             txt = (entree.get("texte") or "").strip()
@@ -600,11 +737,13 @@ avenir = [
 
 donnees_nhl = infos_nhl_officielles()
 social_data = charger_social_local()
-# Sources 1, 2 et 4 : actualités NHL nationales et rubriques officielles des clubs.
+# Sources officielles : NHL.com et pages d'actualités des clubs.
 social_data.setdefault("NHL", []).extend(collecter_actualites_nhl(avenir))
 actualites_equipes = collecter_actualites_equipes(avenir)
 for equipe, entrees in actualites_equipes.items():
     social_data.setdefault(equipe, []).extend(entrees)
+# Source indépendante complémentaire : CBS Sports (jamais traitée comme confirmation officielle).
+social_data["CBS"] = collecter_blessures_cbs(avenir)
 
 # Réseaux sociaux officiels uniquement : liens directs, sans scraping payant ou non autorisé.
 SOCIAL_OFFICIELS_NHL = {
@@ -1359,7 +1498,7 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
 </header>
 <div id="d"></div>
 <footer>
-  Estimations indicatives, jamais des certitudes. Les liens officiels des 32 équipes sont disponibles. Réseaux officiels NHL : <a href="https://x.com/LNH_FR" target="_blank" rel="noopener">X / LNH</a> · <a href="https://www.instagram.com/nhl/" target="_blank" rel="noopener">Instagram NHL</a> · <a href="https://www.youtube.com/@NHL" target="_blank" rel="noopener">YouTube NHL</a>. Les publications sociales ne sont intégrées que lorsqu’elles sont réellement récupérées dans les fichiers de sources. Une absence sans motif publié reste indiquée « raison non communiquée ». Les buts incluent la prolongation et les tirs au but. Buts attendus : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
+  Estimations indicatives, jamais des certitudes. Les liens officiels des 32 équipes sont disponibles. Réseaux officiels NHL : <a href="https://x.com/LNH_FR" target="_blank" rel="noopener">X / LNH</a> · <a href="https://www.instagram.com/nhl/" target="_blank" rel="noopener">Instagram NHL</a> · <a href="https://www.youtube.com/@NHL" target="_blank" rel="noopener">YouTube NHL</a> · Sources complémentaires : <a href="https://www.cbssports.com/nhl/injuries/daily/" target="_blank" rel="noopener">CBS Sports (absences à recouper)</a> · <a href="https://www.dailyfaceoff.com/starting-goalies" target="_blank" rel="noopener">Daily Faceoff (gardiens probables)</a> · <a href="https://www.sportsnet.ca/hockey/nhl/" target="_blank" rel="noopener">Sportsnet</a>. Les publications sociales ne sont intégrées que lorsqu’elles sont réellement récupérées dans les fichiers de sources. Une absence sans motif publié reste indiquée « raison non communiquée ». Les buts incluent la prolongation et les tirs au but. Buts attendus : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
 </footer>
 </div>
 <script>
