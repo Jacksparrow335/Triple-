@@ -792,15 +792,17 @@ def detail(t, g, passes, infos_match):
 
 
 def bonus_repos(jours):
-    """Repos utile avec modération ; une très longue pause peut faire perdre le rythme."""
-    if jours <= 0: facteur = 0.965
-    elif jours == 1: facteur = 0.985
-    elif jours in (2, 3): facteur = 1.0
-    elif jours == 4: facteur = 1.012
-    elif jours == 5: facteur = 1.008
-    elif jours == 6: facteur = 1.0
-    else: facteur = max(0.97, 1.0 - 0.01 * min(jours - 6, 3))
-    return round(facteur, 3)
+    """Ajustement prudent inspiré des résultats NHL par jours de repos."""
+    if jours <= 0:
+        return 0.97
+    if jours == 2:
+        return 1.005
+    return 1.0
+
+
+def bonus_defense_repos(jours):
+    """Une équipe en back-to-back concède légèrement plus de buts en moyenne."""
+    return 1.02 if jours <= 0 else 1.0
 
 
 def fiche(t, g, home, infos_match):
@@ -824,6 +826,7 @@ def fiche(t, g, home, infos_match):
         "nom": t,
         "repos": repos,
         "repos_bonus": bonus_repos(repos),
+        "repos_defense": bonus_defense_repos(repos),
         "coeff": coeff,
         "coeff_mode": coeff_mode,
         "saison": stats(passes, t),
@@ -919,16 +922,16 @@ for g in avenir:
         if fh.get("tp") and fa.get("tc"):
             tirs_h = (fh["tp"] + fa["tc"]) / 2
             gk_h = tirs_h * (1 - sv_a / 100) * fh["coeff"]
-            buts_h = round((0.6 * base_h + 0.4 * gk_h) * fh["repos_bonus"], 2)
+            buts_h = round((0.6 * base_h + 0.4 * gk_h) * fh["repos_bonus"] * fa["repos_defense"], 2)
         else:
-            buts_h = round(base_h * fh["repos_bonus"], 2)
+            buts_h = round(base_h * fh["repos_bonus"] * fa["repos_defense"], 2)
 
         if fa.get("tp") and fh.get("tc"):
             tirs_a = (fa["tp"] + fh["tc"]) / 2
             gk_a = tirs_a * (1 - sv_h / 100) * fa["coeff"]
-            buts_a = round((0.6 * base_a + 0.4 * gk_a) * fa["repos_bonus"], 2)
+            buts_a = round((0.6 * base_a + 0.4 * gk_a) * fa["repos_bonus"] * fh["repos_defense"], 2)
         else:
-            buts_a = round(base_a * fa["repos_bonus"], 2)
+            buts_a = round(base_a * fa["repos_bonus"] * fh["repos_defense"], 2)
 
         h_plus25 = buts_h >= 2.5
         a_plus25 = buts_a >= 2.5
@@ -949,12 +952,10 @@ for g in avenir:
         signaux = []
         if equipe.get("gk_absent"):
             signaux.append({"emoji": "🧤", "texte": "Gardien majeur incertain ou absent", "niveau": 3})
-        if 4 <= equipe.get("repos", 0) <= 5:
-            signaux.append({"emoji": "😴", "texte": f"Récupération favorable ({equipe['repos']} jours)", "niveau": 1})
-        elif equipe.get("repos", 0) >= 7:
-            signaux.append({"emoji": "⏳", "texte": f"Longue pause ({equipe['repos']} jours) : rythme à retrouver", "niveau": 1})
-        elif equipe.get("repos", 0) == 0:
-            signaux.append({"emoji": "🥵", "texte": "Match sans jour de repos", "niveau": 2})
+        if equipe.get("repos", 0) == 0:
+            signaux.append({"emoji": "🥵", "texte": "Back-to-back : match joué la veille", "niveau": 2})
+        elif equipe.get("repos", 0) == 2:
+            signaux.append({"emoji": "🛌", "texte": "Un jour de récupération supplémentaire", "niveau": 1})
         if buts is not None and buts >= 3.2:
             signaux.append({"emoji": "🎯", "texte": f"Environ {buts:.1f} buts attendus", "niveau": 3})
         elif buts is not None and buts >= 2.5:
@@ -981,9 +982,15 @@ for g in avenir:
         signaux_globaux.append({"emoji": "🚨", "texte": "Au moins un gardien présente des statistiques fragiles", "niveau": 2})
     if fh["gk_absent"] or fa["gk_absent"]:
         signaux_globaux.append({"emoji": "🚨", "texte": "Changement potentiel important devant le filet", "niveau": 3})
-    if abs(fh["repos"] - fa["repos"]) >= 2:
+    if fh["repos"] == 0 and fa["repos"] > 0:
+        signaux_globaux.append({"emoji": "🥵", "texte": f"Fatigue possible pour {h} : match joué la veille", "niveau": 2})
+    elif fa["repos"] == 0 and fh["repos"] > 0:
+        signaux_globaux.append({"emoji": "🥵", "texte": f"Fatigue possible pour {a} : match joué la veille", "niveau": 2})
+    elif fh["repos"] == 0 and fa["repos"] == 0:
+        signaux_globaux.append({"emoji": "🔁", "texte": "Les deux équipes jouent en back-to-back", "niveau": 1})
+    elif abs(fh["repos"] - fa["repos"]) >= 1:
         plus_repose = h if fh["repos"] > fa["repos"] else a
-        signaux_globaux.append({"emoji": "🛌", "texte": f"Avantage récupération possible : {plus_repose} (+{abs(fh['repos'] - fa['repos'])} jours)", "niveau": 1})
+        signaux_globaux.append({"emoji": "🛌", "texte": f"Repos relatif en faveur de {plus_repose}", "niveau": 1})
 
     matchs.append({
         "quand": heure.strftime("%d/%m %H:%M"),
@@ -1194,8 +1201,10 @@ const m=M[$('m').value];if(!m){$('d').textContent='Aucun match dans les 7 procha
 const h=m.h,a=m.a,e=h.repos-a.repos;
 const reposTexte=t=>{
  const j=t.repos??0, facteur=t.repos_bonus??1, pct=Math.round((facteur-1)*100);
- if(pct>0)return `+${pct}% (récupération favorable)`;
- if(pct<0)return `${pct}% (fatigue / longue pause)`;
+ if(j===0)return 'back-to-back : fatigue légère prise en compte';
+ if(j===2)return '2 jours de repos : petit avantage estimé';
+ if(j>=3)return 'repos prolongé : effet neutre par défaut';
+ if(pct<0)return `${pct}% (fatigue)`;
  return 'neutre';
 };
 $('flags').innerHTML=[
@@ -1215,9 +1224,9 @@ ${signauxEquipe(h,m.signaux_h,m.buts_h)}
 ${signauxEquipe(a,m.signaux_a,m.buts_a)}
 <div class="match-ident"><span>${ident(h)}</span><b>VS</b><span>${ident(a)}</span><small>${m.quand}</small></div>
 <div class="card"><h3>🛌 Récupération et rythme</h3><div class="info-grid">
-<div class="info-tile"><b>${ident(h)}</b><br>${h.repos} jour(s) de repos<br><strong>${reposTexte(h)}</strong><small>Bonus appliqué aux buts attendus : ×${String(h.repos_bonus??1).replace('.',',')}</small></div>
-<div class="info-tile"><b>${ident(a)}</b><br>${a.repos} jour(s) de repos<br><strong>${reposTexte(a)}</strong><small>Bonus appliqué aux buts attendus : ×${String(a.repos_bonus??1).replace('.',',')}</small></div>
-</div><p class="meta">Le repos aide modérément après 4 à 5 jours. Une pause très longue est légèrement pénalisée pour tenir compte de la perte de rythme.</p>
+<div class="info-tile"><b>${ident(h)}</b><br>${h.repos} jour(s) de repos<br><strong>${reposTexte(h)}</strong><small>Attaque ×${String(h.repos_bonus??1).replace('.',',')} · Défense ×${String(h.repos_defense??1).replace('.',',')}</small></div>
+<div class="info-tile"><b>${ident(a)}</b><br>${a.repos} jour(s) de repos<br><strong>${reposTexte(a)}</strong><small>Attaque ×${String(a.repos_bonus??1).replace('.',',')} · Défense ×${String(a.repos_defense??1).replace('.',',')}</small></div>
+</div><p class="meta">En NHL, 1 jour de repos est courant. Le facteur agit surtout sur les matchs consécutifs : légère baisse offensive et légère hausse des buts concédés. 2 jours donnent un très petit avantage ; 3 jours ou plus restent neutres faute de preuve solide d’un effet supplémentaire.</p>
 <table>${l('',h.nom+' (dom.)',a.nom+' (ext.)')}
 ${l('Facteur lieu (auto)',`×${String(h.coeff).replace('.',',')} <small class="meta">(${h.coeff_mode})</small>`,`×${String(a.coeff).replace('.',',')} <small class="meta">(${a.coeff_mode})</small>`)}
 ${l('Buts marqués, 5 derniers',s(h.cinq,'bp'),s(a.cinq,'bp'))}
@@ -1246,8 +1255,8 @@ if(h.tp&&a.tc)x=.7*x+.3*(h.tp+a.tc)/2*.105;
 if(a.tp&&h.tc)y=.7*y+.3*(a.tp+h.tc)/2*.105;
 const gar=t=>{let v=0,n=0;t.fiches.forEach(f=>{if(f.sv){v+=f.sv*f.chance;n+=f.chance}});return n?Math.min(1.15,Math.max(.85,1+.5*((100-v/n)/10.5-1))):1};
 x*=gar(a);y*=gar(h);
-x*=h.repos_bonus??1;
-y*=a.repos_bonus??1;
+x*=(h.repos_bonus??1)*(a.repos_defense??1);
+y*=(a.repos_bonus??1)*(h.repos_defense??1);
 const P=pois(x),Q=pois(y),r=[0,0,0];let t=0;
 P.forEach((p,i)=>Q.forEach((q,j)=>{r[i>j?0:i===j?1:2]+=p*q;t+=p*q}));
 $('r').innerHTML=[h.nom,'Nul',a.nom].map((n,i)=>{const p=r[i]/t,c=Number($('c'+i).value.replace(',','.'));
