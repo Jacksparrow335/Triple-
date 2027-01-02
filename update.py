@@ -1155,7 +1155,7 @@ $('flags').innerHTML=[
 ].join('');
 const l=(t,x,y)=>`<tr><th>${t}</th><td>${x}</td><td>${y}</td></tr>`;
 const globaux=(m.signaux_globaux||[]);
-const globalHtml=`<section class="signal-global"><h3>🌐 Signaux globaux du match</h3><div class="signal-ligne">${globaux.map(x=>`<span class="signal-puce">${x.emoji} ${x.texte}</span>`).join('')||'<span class="meta">Pas d'alerte globale particulière.</span>'}</div></section>`;
+const globalHtml=`<section class="signal-global"><h3>🌐 Signaux globaux du match</h3><div class="signal-ligne">${globaux.map(x=>`<span class="signal-puce">${x.emoji} ${x.texte}</span>`).join('')||'<span class="meta">Pas d’alerte globale particulière.</span>'}</div></section>`;
 $('d').innerHTML=`
 ${globalHtml}
 ${signauxEquipe(h.nom,m.signaux_h,m.buts_h)}
