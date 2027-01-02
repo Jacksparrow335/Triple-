@@ -815,10 +815,9 @@ def fiche(t, g, home, infos_match):
         if t in (x["homeTeam"]["abbrev"], x["awayTeam"]["abbrev"])
         and x["gameDate"] < g["gameDate"]
     ]
-    repos = (
-        date.fromisoformat(g["gameDate"])
-        - date.fromisoformat(avant[-1]["gameDate"])
-    ).days - 1 if avant else 9
+    dernier_match = max(avant, key=lambda x: x["gameDate"]) if avant else None
+    repos = (date.fromisoformat(g["gameDate"]) - date.fromisoformat(dernier_match["gameDate"])).days - 1 if dernier_match else 9
+    repos = max(0, repos)
 
     coeff, coeff_mode = coeff_lieu(t, home)
 
@@ -1091,6 +1090,9 @@ select{flex:1;min-width:260px}
 .signal-equipe{border:1px solid var(--border);border-radius:10px;padding:12px;margin:10px 0 16px;background:color-mix(in srgb,var(--card) 92%,var(--accent) 8%)}
 .signal-global{border:2px solid var(--accent);border-radius:12px;padding:14px 16px;margin:18px 0 26px;background:color-mix(in srgb,var(--card) 94%,var(--accent) 6%)}
 .signal-ligne{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.signal-sous-titre{font-size:14px;font-weight:700;margin:14px 0 5px}
+.repos-nombre{font-size:24px;font-weight:800;display:block;margin:4px 0}
+.repos-avantage{border-color:var(--ok);background:color-mix(in srgb,var(--card) 90%,var(--ok) 10%)}
 .signal-puce{display:inline-flex;gap:5px;align-items:center;border:1px solid var(--border);border-radius:999px;padding:5px 9px;font-size:13px;background:var(--card)}
 .classement{margin:14px 0 18px}
 .classement h3{margin:0 0 8px;font-size:16px}
@@ -1217,16 +1219,14 @@ $('flags').innerHTML=[
 ].join('');
 const l=(t,x,y)=>`<tr><th>${t}</th><td>${x}</td><td>${y}</td></tr>`;
 const globaux=(m.signaux_globaux||[]);
-const globalHtml=`<section class="signal-global"><h3>🌐 Signaux globaux du match</h3><div class="signal-ligne">${globaux.map(x=>`<span class="signal-puce">${x.emoji} ${x.texte}</span>`).join('')||'<span class="meta">Pas d’alerte globale particulière.</span>'}</div></section>`;
+const globalHtml='<section class="signal-global"><h3>🌐 Signaux du match et des équipes</h3><div class="signal-sous-titre">⚡ Signaux globaux</div><div class="signal-ligne">'+(globaux.map(x=>'<span class="signal-puce">'+x.emoji+' '+x.texte+'</span>').join("")||'<span class="meta">Pas d’alerte globale particulière.</span>')+'</div><div class="signal-sous-titre">🏒 Indicateurs par équipe</div>'+signauxEquipe(h,m.signaux_h,m.buts_h)+signauxEquipe(a,m.signaux_a,m.buts_a)+'</section>';
 $('d').innerHTML=`
 <div class="dashboard-grid">${globalHtml}${classementHtml()}</div>
-${signauxEquipe(h,m.signaux_h,m.buts_h)}
-${signauxEquipe(a,m.signaux_a,m.buts_a)}
 <div class="match-ident"><span>${ident(h)}</span><b>VS</b><span>${ident(a)}</span><small>${m.quand}</small></div>
 <div class="card"><h3>🛌 Récupération et rythme</h3><div class="info-grid">
-<div class="info-tile"><b>${ident(h)}</b><br>${h.repos} jour(s) de repos<br><strong>${reposTexte(h)}</strong><small>Attaque ×${String(h.repos_bonus??1).replace('.',',')} · Défense ×${String(h.repos_defense??1).replace('.',',')}</small></div>
-<div class="info-tile"><b>${ident(a)}</b><br>${a.repos} jour(s) de repos<br><strong>${reposTexte(a)}</strong><small>Attaque ×${String(a.repos_bonus??1).replace('.',',')} · Défense ×${String(a.repos_defense??1).replace('.',',')}</small></div>
-</div><p class="meta">En NHL, 1 jour de repos est courant. Le facteur agit surtout sur les matchs consécutifs : légère baisse offensive et légère hausse des buts concédés. 2 jours donnent un très petit avantage ; 3 jours ou plus restent neutres faute de preuve solide d’un effet supplémentaire.</p>
+<div class="info-tile repos-avantage" style="${h.repos>a.repos?"border:2px solid var(--ok)":""}"><b>${ident(h)}</b><span class="repos-nombre">${h.repos} jour(s)</span><br><b>de repos</b><br><strong>${reposTexte(h)}</strong><small>Attaque ×${String(h.repos_bonus??1).replace('.',',')} · Défense ×${String(h.repos_defense??1).replace('.',',')}</small></div>
+<div class="info-tile repos-avantage" style="${a.repos>h.repos?"border:2px solid var(--ok)":""}"><b>${ident(a)}</b><span class="repos-nombre">${a.repos} jour(s)</span><br><b>de repos</b><br><strong>${reposTexte(a)}</strong><small>Attaque ×${String(a.repos_bonus??1).replace('.',',')} · Défense ×${String(a.repos_defense??1).replace('.',',')}</small></div>
+</div><p class="meta"><strong>${h.repos===a.repos?"Repos identique pour les deux équipes.":`Avantage récupération : ${h.repos>a.repos?h.nom:a.nom} (+${Math.abs(h.repos-a.repos)} jour(s)).`}</strong></p><p class="meta">En NHL, 1 jour de repos est courant. Le facteur agit surtout sur les matchs consécutifs : légère baisse offensive et légère hausse des buts concédés. 2 jours donnent un très petit avantage ; 3 jours ou plus restent neutres faute de preuve solide d’un effet supplémentaire.</p>
 <table>${l('',h.nom+' (dom.)',a.nom+' (ext.)')}
 ${l('Facteur lieu (auto)',`×${String(h.coeff).replace('.',',')} <small class="meta">(${h.coeff_mode})</small>`,`×${String(a.coeff).replace('.',',')} <small class="meta">(${a.coeff_mode})</small>`)}
 ${l('Buts marqués, 5 derniers',s(h.cinq,'bp'),s(a.cinq,'bp'))}
