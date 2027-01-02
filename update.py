@@ -168,21 +168,51 @@ def charger_social_local():
                 with open(fichier, "r", encoding="utf-8") as f:
                     data = json.load(f)
                 if isinstance(data, dict):
+                    print(f"{fichier} chargé : {sum(len(v) for v in data.values() if isinstance(v, list))} entrées")
                     return data
             except Exception as e:
                 print(fichier, "illisible :", e)
+        else:
+            print(f"{fichier} absent")
         return {}
 
-    auto = lire("social_auto.json")     # entrées récupérées automatiquement
-    data = lire("social_feeds.json")    # tes entrées manuelles, prioritaires
-    for t, entrees in auto.items():
-        manuelles = [
-            e for e in data.get(t, [])
-            if not str(e.get("texte", "")).startswith("Référentiel officiel")
-        ]
-        if not manuelles:
-            data[t] = entrees
-    return data
+    # Les trois fichiers sont des sources de données. Le fichier code (1).json
+    # contient le référentiel historique des 32 équipes et doit être exploité.
+    referentiel = lire("code (1).json")
+    auto = lire("social_auto.json")
+    manuelles = lire("social_feeds.json")
+
+    resultat = {}
+    for source in (referentiel, auto, manuelles):
+        for equipe, entrees in source.items():
+            if not isinstance(entrees, list):
+                continue
+            resultat.setdefault(equipe, [])
+            for entree in entrees:
+                if not isinstance(entree, dict):
+                    continue
+                texte = str(entree.get("texte", "")).strip()
+                # Les lignes INFO NHL sont seulement des liens de référence,
+                # pas des nouvelles : les liens officiels sont déjà dans la fiche.
+                if not texte or texte.startswith("Référentiel officiel"):
+                    continue
+                cle = (
+                    texte.casefold(),
+                    str(entree.get("url", "")).strip(),
+                    str(entree.get("date", "")).strip()
+                )
+                deja_present = any(
+                    (
+                        str(x.get("texte", "")).strip().casefold(),
+                        str(x.get("url", "")).strip(),
+                        str(x.get("date", "")).strip()
+                    ) == cle
+                    for x in resultat[equipe]
+                )
+                if not deja_present:
+                    resultat[equipe].append(entree)
+
+    return resultat
 
 
 def classer_info_nhl(texte):
