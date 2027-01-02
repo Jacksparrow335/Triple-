@@ -336,7 +336,7 @@ def actualites_match_nhl(g, social_data):
                     # statuts différents. On sépare les phrases pour éviter de
                     # classer tout le groupe comme « contradictoire ».
                     morceaux = re.split(
-                        r"\\s+…\\s+|(?<=[.!?])\\s+(?=[A-Z])",
+                        r"\s+…\s+|(?<=[.!?])\s+(?=[A-Z])",
                         paragraphe
                     )
                     for morceau in morceaux:
