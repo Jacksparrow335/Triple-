@@ -859,7 +859,8 @@ for g in avenir:
 
     for x in sorted(tous, key=lambda x: x["gameDate"], reverse=True):
         if {x["homeTeam"]["abbrev"], x["awayTeam"]["abbrev"]} != {h, a}:
-            continue        b = box(x["id"])
+            continue
+        b = box(x["id"])
         marqueurs = []
         for c in ("homeTeam", "awayTeam"):
             for k in ("forwards", "defense"):
