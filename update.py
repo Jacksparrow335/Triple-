@@ -799,6 +799,12 @@ def charger_stats_speciales():
         resultat = {}
         for ligne in payload.get("data", []):
             equipe = ligne.get("teamAbbrev") or ligne.get("team_abbrev")
+            if not equipe:
+                nom_complet = str(ligne.get("teamFullName", "")).casefold()
+                equipe = next((
+                    abbr for abbr, noms in TEAM_NAMES.items()
+                    if any(nom.casefold() in nom_complet for nom in noms)
+                ), None)
             pp = ligne.get("powerPlayPct", ligne.get("powerPlayPercentage"))
             pk = ligne.get("penaltyKillPct", ligne.get("penaltyKillPercentage"))
             if equipe and pp is not None and pk is not None:
@@ -1506,6 +1512,12 @@ for g in avenir:
     # Signaux propres à chaque équipe : ils restent affichés près de son nom.
     def signaux_equipe(equipe, buts, ref_gardien):
         signaux = []
+        if equipe.get("absences_confirmees"):
+            signaux.append({
+                "emoji": "🚑",
+                "texte": "Absence(s) confirmée(s) : " + ", ".join(equipe["absences_confirmees"]),
+                "niveau": 3
+            })
         if equipe.get("gk_absent"):
             signaux.append({"emoji": "🧤", "texte": "Gardien majeur incertain ou absent", "niveau": 3})
         if equipe.get("repos", 0) == 0:
