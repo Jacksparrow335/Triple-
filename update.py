@@ -1547,19 +1547,19 @@ const compo=t=>`<div class="card"><h3>${t.officielle?'Composition publiée':'Com
 const infos=d=>{
  const importance=x=>{
   const t=(String(x.texte||'')+' '+String(x.texte_en||'')).toLowerCase();
-  if(/starting goalie|starting goaltender|will start|gardien titulaire|goalie confirmed|goaltender confirmed/.test(t))return 5;
-  if(/ruled out|will not play|will miss|injured reserve|suspended|blessure grave|commotion|placed on injured reserve/.test(t))return 5;
+  if(/starting goalie|starting goaltender|will start|goalie confirmed|goaltender confirmed|gardien titulaire/.test(t))return 5;
+  if(/ruled out|will not play|will miss|injured reserve|suspended|commotion|placed on injured reserve|long.term injured reserve/.test(t))return 5;
   if(/injury|injured|bless|day.to.day|questionable|game.time decision|absence|return to lineup|available/.test(t))return 4;
   if(/lineup|line combinations|morning skate|practice|roster/.test(t))return 3;
   return 1;
  };
- const fiables=d.filter(x=>!['INCONNU','CONTRADICTOIRE'].includes(x.statut));
- const a_verifier=d.filter(x=>['INCONNU','CONTRADICTOIRE'].includes(x.statut));
+ const fiables=d.filter(x=>['CONFIRMÉ','PROBABLE'].includes(x.statut));
+ const a_verifier=d.filter(x=>!['CONFIRMÉ','PROBABLE'].includes(x.statut));
  const tri=(a,b)=>importance(b)-importance(a)||(['CONFIRMÉ','PROBABLE'].indexOf(a.statut)-['CONFIRMÉ','PROBABLE'].indexOf(b.statut));
  const tuile=x=>`<div class="info-tile">${badge(x.statut)}<b>${x.texte}</b><small>${x.date} · <a href="${x.url}" target="_blank" rel="noopener">${x.source}</a></small></div>`;
- return `<div class="card"><h3>🚨 Informations classées par importance</h3><p class="meta">Les éléments les plus susceptibles de changer le match apparaissent en premier. Le statut indique le niveau de confirmation.</p>`+
- (fiables.length?`<div class="info-grid">${fiables.sort(tri).map(tuile).join('')}</div>`:'<div class="info-tile">Aucune information importante confirmée ou probable trouvée pour cette affiche.</div>')+
- (a_verifier.length?`<details class="discret" style="margin-top:10px"><summary>ℹ️ ${a_verifier.length} signal(aux) à vérifier — non confirmé(s) ou contradictoire(s)</summary><p class="meta">Ces éléments ne doivent pas être considérés comme des faits. Vérifie la source avant de les utiliser.</p><div class="info-grid">${a_verifier.sort((a,b)=>importance(b)-importance(a)).map(tuile).join('')}</div></details>`:'')+`</div>`;
+ return `<div class="card"><h3>Informations et recoupement — NHL / Sources</h3><p class="meta">Priorité aux gardiens, absences et suspensions, puis aux compositions. Seules les informations confirmées ou probables sont affichées directement.</p>`+
+ (fiables.length?`<div class="info-grid">${fiables.sort(tri).map(tuile).join('')}</div>`:'<div class="info-tile">Aucune information confirmée ou probable suffisamment claire pour ce match.</div>')+
+ (a_verifier.length?`<details class="discret" style="margin-top:10px"><summary>Autres signaux à vérifier (${a_verifier.length})</summary><p class="meta">Informations inconnues, contradictoires ou secondaires : elles ne sont pas confirmées et ne doivent pas être prises comme des faits.</p><div class="info-grid">${a_verifier.sort((a,b)=>importance(b)-importance(a)).map(tuile).join('')}</div></details>`:'')+`</div>`;
 };
 
 const face=d=>`<div class="card"><h3>Face-à-face</h3>`+(d.map(x=>`<div class="rep ${x.ancien?'vieux':''}"><small>${x.date}${x.ancien?' · SAISON PASSÉE':''}</small><br><b>${x.score}</b><br><small>${x.buteurs}</small></div>`).join('')||'<p>Aucune rencontre trouvée</p>')+`</div>`;
