@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
   schedule:
     - cron: "*/10 * * * *"
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
   pages: write
