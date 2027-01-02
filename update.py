@@ -6,7 +6,7 @@ import os
 import re
 import time
 import urllib.request
-from urllib.parse import quote
+from urllib.parse import quote, urljoin
 from html.parser import HTMLParser
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -214,6 +214,98 @@ def charger_social_local():
 
     return resultat
 
+
+
+class LiensActualitesEquipe(HTMLParser):
+    """Récupère les titres et liens des articles depuis le site officiel d'une équipe."""
+    def __init__(self):
+        super().__init__()
+        self.items = []
+        self.current = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            href = dict(attrs).get("href", "")
+            if href:
+                self.current = {"url": href, "texte": []}
+
+    def handle_data(self, data):
+        if self.current is not None and data.strip():
+            self.current["texte"].append(data.strip())
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.current is not None:
+            texte = " ".join(" ".join(self.current["texte"]).split())
+            if texte:
+                self.items.append({"url": self.current["url"], "texte": texte})
+            self.current = None
+
+
+def collecter_actualites_equipes(matchs_a_venir):
+    """Collecte gratuitement les annonces publiées sur les pages NHL officielles des clubs."""
+    equipes = sorted({
+        g[c]["abbrev"]
+        for g in matchs_a_venir
+        for c in ("homeTeam", "awayTeam")
+    })
+    mots_cles = (
+        "injury", "injured", "medical update", "day-to-day", "week-to-week",
+        "out ", "placed on", "recalled", "loaned", "practice",
+        "morning skate", "line combinations", "lines and", "goalie", "goaltender",
+        "starting lineup", "roster", "suspended", "return", "available",
+        "blessure", "blessé", "mise à jour médicale", "entraînement"
+    )
+    mois = (
+        "January|February|March|April|May|June|July|August|September|October|November|December"
+    )
+    resultat = {}
+    for equipe in equipes:
+        base = SOCIAL_TEAMS.get(equipe, {}).get("web", "")
+        if not base:
+            continue
+        url = base.rstrip("/") + "/news/"
+        try:
+            req = urllib.request.Request(
+                url, headers={"User-Agent": "Mozilla/5.0 (compatible; TripleNHL/2.3)"}
+            )
+            with urllib.request.urlopen(req, timeout=18) as reponse:
+                html = reponse.read().decode("utf-8", errors="replace")
+            parser = LiensActualitesEquipe()
+            parser.feed(html)
+            entrees = []
+            vus = set()
+            for item in parser.items:
+                titre = item["texte"]
+                lien = urljoin(url, item["url"])
+                if "/news/" not in lien or lien.rstrip("/") == url.rstrip("/"):
+                    continue
+                if not any(m in titre.casefold() for m in mots_cles):
+                    continue
+                if lien in vus:
+                    continue
+                vus.add(lien)
+                date_match = re.search(
+                    rf"({mois})\s+\d{{1,2}},\s+\d{{4}}", titre
+                )
+                date_source = traduire_fr(date_match.group(0)) if date_match else "Date non indiquée"
+                entrees.append({
+                    "statut": classer_info_nhl(titre),
+                    "texte": titre,
+                    "source": f"Site officiel NHL — {equipe}",
+                    "date": date_source,
+                    "url": lien
+                })
+                if len(entrees) >= 12:
+                    break
+            if entrees:
+                resultat[equipe] = entrees
+                print(f"Actualités officielles {equipe} : {len(entrees)}")
+            else:
+                print(f"Aucune actualité ciblée trouvée pour {equipe}")
+        except Exception as e:
+            print(f"Actualités officielles indisponibles pour {equipe} :", e)
+        time.sleep(0.25)
+    return resultat
 
 def classer_info_nhl(texte):
     t = texte.lower()
@@ -462,6 +554,9 @@ avenir = [
 
 donnees_nhl = infos_nhl_officielles()
 social_data = charger_social_local()
+actualites_equipes = collecter_actualites_equipes(avenir)
+for equipe, entrees in actualites_equipes.items():
+    social_data.setdefault(equipe, []).extend(entrees)
 
 # Historique des matchs officiels NHL : saison actuelle + saison précédente.
 # Les saisons sont séparées pour exclure la pause estivale.
