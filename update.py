@@ -1688,6 +1688,239 @@ test = (
 )
 
 
+
+
+def charger_football_ligue1():
+    """Charge les résultats et le calendrier Ligue 1 depuis le flux public ESPN."""
+    maintenant = datetime.now(ZoneInfo("Europe/Paris"))
+    debut_saison = maintenant.year if maintenant.month >= 7 else maintenant.year - 1
+    periode = f"{debut_saison}0801-{debut_saison + 1}0630"
+    url = (
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?"
+        + urlencode({"dates": periode, "limit": 500})
+    )
+
+    def entier(valeur):
+        try:
+            return int(float(str(valeur).replace(",", ".")))
+        except (TypeError, ValueError):
+            return None
+
+    try:
+        req = urllib.request.Request(
+            url, headers={"User-Agent": "Mozilla/5.0 (compatible; TripleSports/1.0)"}
+        )
+        with urllib.request.urlopen(req, timeout=30) as reponse:
+            payload = json.loads(reponse.read().decode("utf-8"))
+        evenements = payload.get("events", [])
+        if not evenements:
+            raise ValueError("Le flux ESPN n'a retourné aucun match.")
+
+        matchs_saison = []
+        for evenement in evenements:
+            competitions = evenement.get("competitions") or []
+            if not competitions:
+                continue
+            competition = competitions[0]
+            concurrents = competition.get("competitors") or []
+            domicile = next((x for x in concurrents if x.get("homeAway") == "home"), None)
+            exterieur = next((x for x in concurrents if x.get("homeAway") == "away"), None)
+            if not domicile or not exterieur:
+                continue
+            date_utc = datetime.fromisoformat(evenement["date"].replace("Z", "+00:00"))
+            etat = (
+                competition.get("status", {}).get("type", {}).get("state")
+                or evenement.get("status", {}).get("type", {}).get("state")
+                or ""
+            ).lower()
+            buts_dom = entier(domicile.get("score"))
+            buts_ext = entier(exterieur.get("score"))
+            termine = etat == "post" and buts_dom is not None and buts_ext is not None
+            nom_dom = domicile.get("team", {}).get("displayName") or domicile.get("team", {}).get("name")
+            nom_ext = exterieur.get("team", {}).get("displayName") or exterieur.get("team", {}).get("name")
+            if not nom_dom or not nom_ext:
+                continue
+            matchs_saison.append({
+                "id": str(evenement.get("id", "")),
+                "date_utc": date_utc,
+                "date": date_utc.astimezone(ZoneInfo("Europe/Paris")).strftime("%d/%m %H:%M"),
+                "home": nom_dom, "away": nom_ext,
+                "home_score": buts_dom, "away_score": buts_ext,
+                "played": termine, "state": etat
+            })
+
+        joues = sorted([m for m in matchs_saison if m["played"]], key=lambda m: m["date_utc"])
+        a_venir = sorted([
+            m for m in matchs_saison
+            if not m["played"]
+            and m["date_utc"] >= maintenant - timedelta(hours=3)
+            and m["date_utc"] <= maintenant + timedelta(days=7)
+        ], key=lambda m: m["date_utc"])
+        if not joues:
+            raise ValueError("Aucun résultat terminé disponible pour calculer les statistiques.")
+
+        stats, historique_equipe = {}, {}
+
+        def ligne_equipe(nom):
+            if nom not in stats:
+                stats[nom] = {
+                    "nom": nom, "joues": 0, "victoires": 0, "nuls": 0, "defaites": 0,
+                    "bp": 0, "bc": 0, "points": 0,
+                    "dom": {"joues": 0, "bp": 0, "bc": 0},
+                    "ext": {"joues": 0, "bp": 0, "bc": 0},
+                    "clean": 0, "btts": 0, "plus15": 0, "plus25": 0
+                }
+            return stats[nom]
+
+        for match in joues:
+            hd, ad = match["home_score"], match["away_score"]
+            domicile, exterieur = ligne_equipe(match["home"]), ligne_equipe(match["away"])
+            for equipe, bp, bc, cote in (
+                (domicile, hd, ad, "dom"), (exterieur, ad, hd, "ext")
+            ):
+                equipe["joues"] += 1
+                equipe["bp"] += bp
+                equipe["bc"] += bc
+                equipe[cote]["joues"] += 1
+                equipe[cote]["bp"] += bp
+                equipe[cote]["bc"] += bc
+                equipe["clean"] += int(bc == 0)
+                equipe["btts"] += int(bp > 0 and bc > 0)
+                equipe["plus15"] += int(bp + bc >= 2)
+                equipe["plus25"] += int(bp + bc >= 3)
+            if hd > ad:
+                domicile["victoires"] += 1
+                exterieur["defaites"] += 1
+                domicile["points"] += 3
+            elif hd < ad:
+                exterieur["victoires"] += 1
+                domicile["defaites"] += 1
+                exterieur["points"] += 3
+            else:
+                domicile["nuls"] += 1
+                exterieur["nuls"] += 1
+                domicile["points"] += 1
+                exterieur["points"] += 1
+            historique_equipe.setdefault(match["home"], []).append({
+                "date": match["date"], "adversaire": match["away"],
+                "score": f"{hd}-{ad}",
+                "resultat": "V" if hd > ad else ("N" if hd == ad else "D")
+            })
+            historique_equipe.setdefault(match["away"], []).append({
+                "date": match["date"], "adversaire": match["home"],
+                "score": f"{ad}-{hd}",
+                "resultat": "V" if ad > hd else ("N" if ad == hd else "D")
+            })
+
+        moyenne_dom = sum(m["home_score"] for m in joues) / len(joues)
+        moyenne_ext = sum(m["away_score"] for m in joues) / len(joues)
+        classement = []
+        for nom, equipe in stats.items():
+            hist = historique_equipe.get(nom, [])
+            forme = hist[-5:]
+            equipe["forme"] = "".join(x["resultat"] for x in forme)
+            equipe["diff"] = equipe["bp"] - equipe["bc"]
+            equipe["dom"]["moy_bp"] = round(equipe["dom"]["bp"] / equipe["dom"]["joues"], 2) if equipe["dom"]["joues"] else None
+            equipe["dom"]["moy_bc"] = round(equipe["dom"]["bc"] / equipe["dom"]["joues"], 2) if equipe["dom"]["joues"] else None
+            equipe["ext"]["moy_bp"] = round(equipe["ext"]["bp"] / equipe["ext"]["joues"], 2) if equipe["ext"]["joues"] else None
+            equipe["ext"]["moy_bc"] = round(equipe["ext"]["bc"] / equipe["ext"]["joues"], 2) if equipe["ext"]["joues"] else None
+            classement.append(equipe)
+        classement.sort(key=lambda x: (x["points"], x["diff"], x["bp"]), reverse=True)
+        for position, equipe in enumerate(classement, 1):
+            equipe["position"] = position
+
+        def proba_buts(moyenne):
+            return [math.exp(-moyenne) * moyenne ** n / math.factorial(n) for n in range(10)]
+
+        def resume_equipe(nom):
+            e = stats.get(nom, {})
+            hist = historique_equipe.get(nom, [])[-5:]
+            return {
+                "nom": nom, "position": e.get("position"), "joues": e.get("joues", 0),
+                "points": e.get("points", 0), "bp": e.get("bp", 0), "bc": e.get("bc", 0),
+                "forme": e.get("forme", ""),
+                "dom": e.get("dom", {}), "ext": e.get("ext", {}),
+                "clean": e.get("clean", 0), "btts": e.get("btts", 0),
+                "derniers": list(reversed(hist))
+            }
+
+        matchs_affiches = []
+        for match in a_venir:
+            h, a = stats.get(match["home"], {}), stats.get(match["away"], {})
+            hdom, aext = h.get("dom", {}), a.get("ext", {})
+            attaque_h = (hdom.get("bp", 0) + moyenne_dom * 3) / (hdom.get("joues", 0) + 3)
+            defense_a = (aext.get("bc", 0) + moyenne_dom * 3) / (aext.get("joues", 0) + 3)
+            attaque_a = (aext.get("bp", 0) + moyenne_ext * 3) / (aext.get("joues", 0) + 3)
+            defense_h = (hdom.get("bc", 0) + moyenne_ext * 3) / (hdom.get("joues", 0) + 3)
+            lambda_h = max(0.15, min(4.0, (attaque_h + defense_a) / 2))
+            lambda_a = max(0.15, min(4.0, (attaque_a + defense_h) / 2))
+            ph, pa = proba_buts(lambda_h), proba_buts(lambda_a)
+            p_dom = p_nul = p_ext = p15 = p25 = pbtts = 0.0
+            for i, pi in enumerate(ph):
+                for j, pj in enumerate(pa):
+                    poids = pi * pj
+                    if i > j:
+                        p_dom += poids
+                    elif i == j:
+                        p_nul += poids
+                    else:
+                        p_ext += poids
+                    if i + j >= 2:
+                        p15 += poids
+                    if i + j >= 3:
+                        p25 += poids
+                    if i > 0 and j > 0:
+                        pbtts += poids
+            duels = [
+                x for x in joues
+                if {x["home"], x["away"]} == {match["home"], match["away"]}
+            ][-5:]
+            matchs_affiches.append({
+                "id": match["id"], "date": match["date"],
+                "home": match["home"], "away": match["away"],
+                "home_stats": resume_equipe(match["home"]),
+                "away_stats": resume_equipe(match["away"]),
+                "buts_h": round(lambda_h, 2), "buts_a": round(lambda_a, 2),
+                "p_home": round(p_dom * 100, 1), "p_nul": round(p_nul * 100, 1),
+                "p_away": round(p_ext * 100, 1), "p15": round(p15 * 100, 1),
+                "p25": round(p25 * 100, 1), "btts": round(pbtts * 100, 1),
+                "h2h": [
+                    {"date": x["date"], "score": f'{x["home_score"]}-{x["away_score"]}',
+                     "home": x["home"], "away": x["away"]}
+                    for x in duels
+                ]
+            })
+
+        print(
+            f"Ligue 1 ESPN : {len(matchs_saison)} événements, "
+            f"{len(joues)} résultats terminés, {len(matchs_affiches)} matchs à venir"
+        )
+        return {
+            "ok": True, "saison": f"{debut_saison}/{str(debut_saison + 1)[-2:]}",
+            "maj": maintenant.strftime("%d/%m/%Y à %H:%M"),
+            "matches": matchs_affiches,
+            "classement": [{
+                "position": x["position"], "nom": x["nom"], "joues": x["joues"],
+                "victoires": x["victoires"], "nuls": x["nuls"], "defaites": x["defaites"],
+                "bp": x["bp"], "bc": x["bc"], "diff": x["diff"],
+                "points": x["points"], "forme": x["forme"]
+            } for x in classement],
+            "source": "ESPN — calendrier et résultats publics",
+            "source_url": "https://www.espn.com/soccer/league/_/name/fra.1",
+            "officiel_url": "https://ligue1.com/en/calendar/ligue1",
+            "xg_note": "Le flux public utilisé ne fournit pas de xG vérifiables."
+        }
+    except Exception as erreur:
+        print("Données Ligue 1 indisponibles :", erreur)
+        return {
+            "ok": False, "erreur": str(erreur),
+            "officiel_url": "https://ligue1.com/en/calendar/ligue1"
+        }
+
+
+FOOTBALL = charger_football_ligue1()
+
+
 PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Triplé NHL</title>
 <style>
@@ -1761,7 +1994,7 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
 @media (min-width:1200px){body{padding:28px}.wrap{max-width:1500px}.card{padding:18px 20px}.rep{padding:12px}.player{gap:14px}.avatar{width:54px;height:54px}table{font-size:15px}.grid2{gap:18px}}
 </style></head><body><div class="wrap">
 <header>
-  <h1>Triplé NHL <span id="flags"></span></h1>
+  <h1>Triplé Sports <span id="flags"></span></h1>
   <p class="meta">Mis à jour le __MAJ__ (heure de Paris)</p>
   <p class="meta"><b>__TEST__</b></p>
   <div class="legende">
@@ -1771,11 +2004,24 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
     <span>🚨 Gardiens fragiles (&lt; 89,8 %)</span>
     <span>🧤 Meilleur gardien incertain/absent</span>
   </div>
-  <div class="bar"><select id="m" aria-label="Choisir un match"></select></div>
+  <div class="bar">
+    <select id="sportSelect" aria-label="Choisir un sport">
+      <option value="nhl">🏒 Hockey — NHL</option><option value="football">⚽ Football</option><option value="tennis">🎾 Tennis</option>
+    </select>
+    <select id="leagueSelect" aria-label="Choisir un championnat" style="display:none">
+      <option value="ligue1">France — Ligue 1</option>
+      <option disabled>Angleterre — Premier League (à venir)</option><option disabled>France — Ligue 2 (à venir)</option>
+      <option disabled>Espagne — Liga (à venir)</option><option disabled>Italie — Serie A (à venir)</option>
+      <option disabled>Allemagne — Bundesliga (à venir)</option><option disabled>Europe — Ligue des champions (à venir)</option>
+    </select>
+    <select id="m" aria-label="Choisir un match"></select>
+  </div>
   <nav class="sports-nav" aria-label="Choisir un sport"><button id="sport-nhl" type="button" aria-pressed="true">🏒 NHL</button><button id="sport-foot" type="button" aria-pressed="false">⚽ Football</button><button id="sport-tennis" type="button" aria-pressed="false">🎾 Tennis</button></nav>
   <p class="meta">Choisis directement un match dans la liste ci-dessus. Le classement est indépendant.</p>
 </header>
 <div id="d"></div>
+<div id="footballPanel" style="display:none"></div>
+<div id="tennisPanel" style="display:none" class="card"><h2>🎾 Tennis</h2><p>Le choix Tennis est ajouté. Le module de compétitions et de statistiques sera construit ensuite avec les circuits ATP et WTA et des sources gratuites vérifiables.</p></div>
 <div id="sport-other" hidden></div>
 <footer>
   Estimations indicatives, jamais des certitudes. Les liens officiels des 32 équipes sont disponibles. Réseaux officiels NHL : <a href="https://x.com/LNH_FR" target="_blank" rel="noopener">X / LNH</a> · <a href="https://www.instagram.com/nhl/" target="_blank" rel="noopener">Instagram NHL</a> · <a href="https://www.youtube.com/@NHL" target="_blank" rel="noopener">YouTube NHL</a> · Sources complémentaires : <a href="https://www.cbssports.com/nhl/injuries/daily/" target="_blank" rel="noopener">CBS Sports (absences à recouper)</a> · <a href="https://www.dailyfaceoff.com/starting-goalies" target="_blank" rel="noopener">Daily Faceoff (gardiens probables)</a> · <a href="https://www.sportsnet.ca/hockey/nhl/" target="_blank" rel="noopener">Sportsnet</a>. Les publications sociales ne sont intégrées que lorsqu’elles sont réellement récupérées dans les fichiers de sources. Une absence sans motif publié reste indiquée « raison non communiquée ». Les buts incluent la prolongation et les tirs au but. Buts attendus : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
@@ -1783,7 +2029,7 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
 </footer>
 </div>
 <script>
-const M=__DATA__;const $=i=>document.getElementById(i);
+const M=__DATA__;const FOOT=__FOOTBALL__;const $=i=>document.getElementById(i);
 const s=(x,k)=>x?String(x[k]).replace('.',','):'-';
 const bilan=x=>x?x.v+' V sur '+x.n:'-';
 const badge=st=>{
@@ -1943,5 +2189,6 @@ with open("site/index.html", "w", encoding="utf-8") as f:
         PAGE.replace("__MAJ__", maj)
         .replace("__TEST__", test)
         .replace("__DATA__", json.dumps(matchs, ensure_ascii=False))
+        .replace("__FOOTBALL__", json.dumps(FOOTBALL, ensure_ascii=False))
         .replace("__SOURCES__", sources_html)
     )
