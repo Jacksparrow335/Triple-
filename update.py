@@ -1697,8 +1697,10 @@ test = (
 
 
 
-def charger_football_ligue1():
-    """Charge les résultats et le calendrier Ligue 1 depuis le flux public ESPN."""
+def charger_football_ligue(config):
+    """Charge le calendrier et les résultats d’une compétition via le flux public ESPN."""
+    slug = config["slug"]
+    nom_ligue = config["nom"]
     maintenant = datetime.now(ZoneInfo("Europe/Paris"))
     debut_saison = maintenant.year if maintenant.month >= 7 else maintenant.year - 1
     # ESPN rejette désormais les plages dates=DEBUT-FIN (HTTP 400).
@@ -1706,7 +1708,7 @@ def charger_football_ligue1():
     # de la saison puis on fusionne les événements par identifiant.
     annees = (str(debut_saison), str(debut_saison + 1))
     urls = [
-        "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?"
+        "https://site.api.espn.com/apis/site/v2/sports/soccer/" + slug + "/scoreboard?"
         + urlencode({"dates": annee, "limit": 500})
         for annee in annees
     ]
@@ -1913,7 +1915,7 @@ def charger_football_ligue1():
             })
 
         print(
-            f"Ligue 1 ESPN : {len(matchs_saison)} événements, "
+            f"{nom_ligue} ESPN : {len(matchs_saison)} événements, 
             f"{len(joues)} résultats terminés, {len(matchs_affiches)} matchs à venir"
         )
         return {
@@ -1926,20 +1928,31 @@ def charger_football_ligue1():
                 "bp": x["bp"], "bc": x["bc"], "diff": x["diff"],
                 "points": x["points"], "forme": x["forme"]
             } for x in classement],
+            "nom_ligue": nom_ligue,
             "source": "ESPN — calendrier et résultats publics",
-            "source_url": "https://www.espn.com/soccer/league/_/name/fra.1",
-            "officiel_url": "https://ligue1.com/en/calendar/ligue1",
+            "source_url": "https://www.espn.com/soccer/league/_/name/" + slug,
+            "officiel_url": config["officiel_url"],
             "xg_note": "Le flux public utilisé ne fournit pas de xG vérifiables."
         }
     except Exception as erreur:
         print("Données Ligue 1 indisponibles :", erreur)
         return {
             "ok": False, "erreur": str(erreur),
-            "officiel_url": "https://ligue1.com/en/calendar/ligue1"
+            "nom_ligue": nom_ligue,
+            "officiel_url": config["officiel_url"]
         }
 
 
-FOOTBALL = charger_football_ligue1()
+CONFIGS_FOOTBALL = {
+    "ligue1": {"slug": "fra.1", "nom": "Ligue 1", "officiel_url": "https://ligue1.com/"},
+    "ligue2": {"slug": "fra.2", "nom": "Ligue 2", "officiel_url": "https://ligue2.fr/"},
+    "premier": {"slug": "eng.1", "nom": "Premier League", "officiel_url": "https://www.premierleague.com/"},
+    "liga": {"slug": "esp.1", "nom": "Liga espagnole", "officiel_url": "https://www.laliga.com/"},
+    "seriea": {"slug": "ita.1", "nom": "Serie A", "officiel_url": "https://www.legaseriea.it/"},
+    "bundesliga": {"slug": "ger.1", "nom": "Bundesliga", "officiel_url": "https://www.bundesliga.com/"},
+    "champions": {"slug": "uefa.champions", "nom": "Ligue des champions", "officiel_url": "https://www.uefa.com/uefachampionsleague/"}
+}
+FOOTBALL = {cle: charger_football_ligue(config) for cle, config in CONFIGS_FOOTBALL.items()}
 
 
 PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
@@ -2031,9 +2044,12 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
     </select>
     <select id="leagueSelect" aria-label="Choisir un championnat" style="display:none">
       <option value="ligue1">France — Ligue 1</option>
-      <option disabled>Angleterre — Premier League (à venir)</option><option disabled>France — Ligue 2 (à venir)</option>
-      <option disabled>Espagne — Liga (à venir)</option><option disabled>Italie — Serie A (à venir)</option>
-      <option disabled>Allemagne — Bundesliga (à venir)</option><option disabled>Europe — Ligue des champions (à venir)</option>
+      <option value="ligue2">France — Ligue 2</option>
+      <option value="premier">Angleterre — Premier League</option>
+      <option value="liga">Espagne — Liga</option>
+      <option value="seriea">Italie — Serie A</option>
+      <option value="bundesliga">Allemagne — Bundesliga</option>
+      <option value="champions">Europe — Ligue des champions</option>
     </select>
     <select id="m" aria-label="Choisir un match"></select>
   </div>
@@ -2048,7 +2064,7 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
 </footer>
 </div>
 <script>
-const M=__DATA__;const FOOT=__FOOTBALL__;const $=i=>document.getElementById(i);
+const M=__DATA__;const FOOTBALLS=__FOOTBALL__;const $=i=>document.getElementById(i);let FOOT=null;
 const s=(x,k)=>x?String(x[k]).replace('.',','):'-';
 const bilan=x=>x?x.v+' V sur '+x.n:'-';
 const badge=st=>{
@@ -2184,6 +2200,7 @@ function echapper(v){
  return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 function renderFootball(){
+ FOOT=FOOTBALLS[$('leagueSelect').value]||null;
  const panel=$('footballPanel');
  if(!FOOT||!FOOT.ok){
   panel.innerHTML='<div class="card"><h2>⚽ Ligue 1 — données momentanément indisponibles</h2><p>La source gratuite n’a pas répondu correctement lors de cette mise à jour. Aucun pronostic ne sera inventé. Réessaie après la prochaine actualisation.</p><p><a href="https://ligue1.com/en/calendar/ligue1" target="_blank" rel="noopener">Calendrier officiel Ligue 1</a></p></div>';
