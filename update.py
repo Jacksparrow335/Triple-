@@ -792,7 +792,7 @@ def charger_stats_speciales():
         "isAggregate": "false", "isGame": "false", "start": 0, "limit": 50,
         # L'API NHL exige un tri explicite sur ce rapport ; sans SORT valide,
         # elle répond HTTP 400 même si les filtres de saison sont corrects.
-        "sort": json.dumps([{"property": "powerPlayPct", "direction": "DESC"}]),
+        "sort": "powerPlayPct",
         "factCayenneExp": "gamesPlayed>=1",
         "cayenneExp": f"gameTypeId=2 and seasonId={saison}"
     }
