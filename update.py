@@ -1935,7 +1935,7 @@ FOOTBALL = charger_football_ligue1()
 
 
 PAGE = """<!doctype html><html lang="fr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Triplé NHL</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Triplé — NHL, Football, Tennis</title>
 <style>
 :root{
   color-scheme:light dark;
@@ -2009,7 +2009,7 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
 <header>
   <h1>Triplé Sports <span id="flags"></span></h1>
   <p class="meta">Mis à jour le __MAJ__ (heure de Paris)</p>
-  <p class="meta"><b>__TEST__</b></p>
+  <p class="meta" id="nhlTest"><b>__TEST__</b></p>
   <div class="legende" id="nhlLegend">
     <span>🔥 Buts attendus ≥ 6,2</span>
     <span>🎯 Équipe estimée à ≥ 2,5 buts</span>
@@ -2029,12 +2029,12 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
     </select>
     <select id="m" aria-label="Choisir un match"></select>
   </div>
-    <p class="meta">Choisis directement un match dans la liste ci-dessus. Le classement est indépendant.</p>
+    <p class="meta">Choisis un sport, puis un championnat et un match selon le module.</p>
 </header>
 <div id="d"></div>
 <div id="footballPanel" style="display:none"></div>
 <div id="tennisPanel" style="display:none" class="card"><h2>🎾 Tennis</h2><p>Le choix Tennis est ajouté. Le module de compétitions et de statistiques sera construit ensuite avec les circuits ATP et WTA et des sources gratuites vérifiables.</p></div>
-<footer>
+<footer id="nhlFooter">
   Estimations indicatives, jamais des certitudes. Les liens officiels des 32 équipes sont disponibles. Réseaux officiels NHL : <a href="https://x.com/LNH_FR" target="_blank" rel="noopener">X / LNH</a> · <a href="https://www.instagram.com/nhl/" target="_blank" rel="noopener">Instagram NHL</a> · <a href="https://www.youtube.com/@NHL" target="_blank" rel="noopener">YouTube NHL</a> · Sources complémentaires : <a href="https://www.cbssports.com/nhl/injuries/daily/" target="_blank" rel="noopener">CBS Sports (absences à recouper)</a> · <a href="https://www.dailyfaceoff.com/starting-goalies" target="_blank" rel="noopener">Daily Faceoff (gardiens probables)</a> · <a href="https://www.sportsnet.ca/hockey/nhl/" target="_blank" rel="noopener">Sportsnet</a>. Les publications sociales ne sont intégrées que lorsqu’elles sont réellement récupérées dans les fichiers de sources. Une absence sans motif publié reste indiquée « raison non communiquée ». Les buts incluent la prolongation et les tirs au but. Buts attendus : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
   __SOURCES__
 </footer>
@@ -2208,6 +2208,8 @@ function changerSport(){
  const nhl=sport==='nhl', football=sport==='football';
  $('flags').style.display=nhl?'':'none';
  $('nhlLegend').style.display=nhl?'':'none';
+ $('nhlTest').style.display=nhl?'':'none';
+ $('nhlFooter').style.display=nhl?'':'none';
  $('m').style.display=nhl?'':'none';
  $('d').style.display=nhl?'':'none';
  $('leagueSelect').style.display=football?'':'none';
