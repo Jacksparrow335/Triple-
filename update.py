@@ -525,8 +525,8 @@ def traduire_fr(texte):
         return resultat
 
     try:
-        # Le service public limite fortement les requêtes ; espacement accru.
-        attente = 2.5 - (time.monotonic() - _DERNIERE_REQUETE_TRADUCTION)
+        # Espacement renforcé pour réduire les réponses HTTP 429 du service public.
+        attente = 8.0 - (time.monotonic() - _DERNIERE_REQUETE_TRADUCTION)
         if attente > 0:
             time.sleep(attente)
         url = (
@@ -561,7 +561,7 @@ def traduire_fr(texte):
     except Exception as e:
         if "429" in str(e):
             # Après un refus, on laisse le service se rétablir plus longtemps.
-            _TRADUCTION_PAUSE_JUSQUA = time.monotonic() + 180
+            _TRADUCTION_PAUSE_JUSQUA = time.monotonic() + 1800
         print("Traduction automatique indisponible :", e)
         resultat = "Traduction indisponible — texte original : " + original
         _CACHE_TRADUCTIONS[original] = resultat
@@ -795,8 +795,6 @@ def charger_stats_speciales():
         "isGame": "false",
         "start": 0,
         "limit": 50,
-        "sort": "points",
-        "factCayenneExp": "gamesPlayed>=1",
         "cayenneExp": f"seasonId={saison} and gameTypeId=2"
     }
     url = "https://api.nhle.com/stats/rest/en/team/summary?" + urlencode(params)
