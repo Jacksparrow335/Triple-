@@ -1060,8 +1060,16 @@ select{flex:1;min-width:260px}
 .signal-ligne{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .signal-puce{display:inline-flex;gap:5px;align-items:center;border:1px solid var(--border);border-radius:999px;padding:5px 9px;font-size:13px;background:var(--card)}
 .classement{margin:14px 0 18px}
+.classement h3{margin:0 0 8px;font-size:16px}
 .classement button{display:block;width:100%;text-align:left;margin:6px 0;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer}
 .classement button:hover{border-color:var(--accent)}
+.team-logo{width:34px;height:34px;object-fit:contain;vertical-align:middle;flex-shrink:0}
+.team-ident{display:inline-flex;align-items:center;gap:8px;font-weight:700}
+.match-ident{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:12px;background:var(--card);border:1px solid var(--border);border-radius:10px;margin-bottom:12px}
+.match-ident .team-ident{font-size:17px}
+.info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}
+.info-tile{border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:8px;padding:10px;background:var(--card);font-size:14px}
+.info-tile small{display:block;color:var(--muted);margin-top:6px}
 @media (min-width:860px){.grid2{grid-template-columns:1fr 1fr}}
 .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:12px}
 .card h2,.card h3{margin:0 0 10px;font-size:17px}
@@ -1099,9 +1107,10 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
     <span>🚨 Gardiens fragiles (&lt; 89,8 %)</span>
     <span>🧤 Meilleur gardien incertain/absent</span>
   </div>
-  <div id="classement" class="classement"></div>
-  <div class="bar"><select id="m"></select></div>
+  <div class="bar"><select id="m" aria-label="Choisir un match"></select></div>
+  <p class="meta">Choisis directement un match dans la liste ci-dessus. Le classement est indépendant.</p>
 </header>
+<section id="classement" class="classement card"></section>
 <div id="d"></div>
 <footer>
   Estimations indicatives, jamais des certitudes. Les liens officiels des 32 équipes sont disponibles. Les publications sociales ne sont intégrées que lorsqu’elles sont réellement récupérées dans les fichiers de sources. Une absence sans motif publié reste indiquée « raison non communiquée ». Les buts incluent la prolongation et les tirs au but. Buts attendus : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
@@ -1116,13 +1125,15 @@ const badge=st=>{
   return `<span class="badge ${c}">${st}</span>`;
 };
 const avatar=(url,nom)=>url?`<img class="avatar" src="${url}" alt="${nom}" loading="lazy" onerror="this.style.display='none'">`:'';
+const logo=t=>t?.nom?`<img class="team-logo" src="https://assets.nhle.com/logos/nhl/svg/${t.nom}_light.svg" alt="" loading="lazy" onerror="this.style.display='none'">`:'';
+const ident=t=>`<span class="team-ident">${logo(t)}<span>${t.nom}</span></span>`;
 
 $('m').innerHTML=M.map((m,i)=>{
   const f=(m.offensif?' 🔥':'')+(m.volume_tirs?' ⚡':'')+(m.fragile_gk?' 🚨':'')+(m.gk_absent?' 🧤':'');
   return `<option value="${i}">${m.quand} : ${m.h.nom} - ${m.a.nom}${f}</option>`;
 }).join('');
 const classement=[...M.keys()].sort((a,b)=>(M[b].score_signal||0)-(M[a].score_signal||0)).slice(0,5);
-$('classement').innerHTML='<b>🏆 Classement général — matchs à surveiller</b>'+classement.map(i=>{
+$('classement').innerHTML='<h3>🏆 Classement général — indépendant de la sélection des matchs</h3>'+classement.map(i=>{
  const m=M[i],g=(m.signaux_globaux||[]).map(x=>x.emoji).join(' ');
  return `<button type="button" data-match="${i}">${m.quand} · ${m.h.nom} - ${m.a.nom} <strong>(${m.score_signal||0} points)</strong><br><small>${g||'📊 À analyser'} · ${m.h.nom} : ${m.buts_h??'-'} buts / ${m.a.nom} : ${m.buts_a??'-'} buts estimés</small></button>`;
 }).join('');
@@ -1145,11 +1156,11 @@ t.buteurs.map(b=>`<div class="rep"><div class="player">${avatar(b.photo,b.nom)}<
 const adverses=(h,a)=>`<div class="card discret"><details><summary>Espace discret — Joueurs adverses à surveiller (${a.nom} face à ${h.nom} & vice-versa)</summary><div class="grid2">`+
 [a,h].map(t=>`<div><p><b>${t.nom}</b></p>`+t.buteurs.slice(0,4).map(b=>`<div class="rep"><div class="player">${avatar(b.photo,b.nom)}<div><b>${b.nom}</b> · ${b.chance} % (${b.tirs} tirs/m)</div></div></div>`).join('')+`</div>`).join('')+`</div></details></div>`;
 
-const signauxEquipe=(nom,items,buts)=>`<div class="signal-equipe"><b>🏒 ${nom} — indicateurs de l'équipe</b><div class="signal-ligne">${(items||[]).map(x=>`<span class="signal-puce" title="${x.texte}">${x.emoji} ${x.texte}</span>`).join('')||'<span class="meta">Aucun signal particulier détecté.</span>'}${buts!==null&&buts!==undefined?`<span class="signal-puce"><strong>🥅 ${Number(buts).toFixed(1).replace('.',',')} buts estimés</strong></span>`:''}</div></div>`;
-const compo=t=>`<div class="card"><h3>${t.officielle?'Composition publiée':'Composition probable'} ${t.nom}</h3><p class="meta">${t.officielle?'':'Joueurs du dernier match, '}classés par temps de jeu.</p><div class="g">${t.compo.forwards.map(n=>`<span>${n}</span>`).join('')}</div><p><b>Défense</b></p><div class="g">${t.compo.defense.map(n=>`<span>${n}</span>`).join('')}</div><div class="links" style="margin-top:8px"><a href="${t.social.x||'#'}" target="_blank" rel="noopener">X officiel ${t.nom}</a><a href="${t.social.web||'#'}" target="_blank" rel="noopener">Site officiel ${t.nom}</a></div></div>`;
+const signauxEquipe=(t,items,buts)=>`<div class="signal-equipe"><b>🏒 ${ident(t)} — indicateurs de l'équipe</b><div class="signal-ligne">${(items||[]).map(x=>`<span class="signal-puce" title="${x.texte}">${x.emoji} ${x.texte}</span>`).join('')||'<span class="meta">Aucun signal particulier détecté.</span>'}${buts!==null&&buts!==undefined?`<span class="signal-puce"><strong>🥅 ${Number(buts).toFixed(1).replace('.',',')} buts estimés</strong></span>`:''}</div></div>`;
+const compo=t=>`<div class="card"><h3>${t.officielle?'Composition publiée':'Composition probable'} ${ident(t)}</h3><p class="meta">${t.officielle?'':'Joueurs du dernier match, '}classés par temps de jeu.</p><div class="g">${t.compo.forwards.map(n=>`<span>${n}</span>`).join('')}</div><p><b>Défense</b></p><div class="g">${t.compo.defense.map(n=>`<span>${n}</span>`).join('')}</div><div class="links" style="margin-top:8px"><a href="${t.social.x||'#'}" target="_blank" rel="noopener">X officiel ${t.nom}</a><a href="${t.social.web||'#'}" target="_blank" rel="noopener">Site officiel ${t.nom}</a></div></div>`;
 
 const infos=d=>`<div class="card"><h3>Informations et recoupement — NHL / Sources</h3>`+
-(d.length?d.map(x=>`<div class="rep">${badge(x.statut)}${x.texte}<br><small>${x.date} · <a href="${x.url}" target="_blank" rel="noopener">${x.source}</a></small></div>`).join(''):'<div class="rep">Aucune information officielle publiée pour cette affiche. Le site ne devine pas les absences.</div>')+`</div>`;
+(d.length?`<div class="info-grid">${d.map(x=>`<div class="info-tile">${badge(x.statut)}<b>${x.texte}</b><small>${x.date} · <a href="${x.url}" target="_blank" rel="noopener">${x.source}</a></small></div>`).join('')}</div>`:'<div class="info-tile">Aucune information officielle publiée pour cette affiche. Le site ne devine pas les absences.</div>')+`</div>`;
 
 const face=d=>`<div class="card"><h3>Face-à-face</h3>`+(d.map(x=>`<div class="rep ${x.ancien?'vieux':''}"><small>${x.date}${x.ancien?' · SAISON PASSÉE':''}</small><br><b>${x.score}</b><br><small>${x.buteurs}</small></div>`).join('')||'<p>Aucune rencontre trouvée</p>')+`</div>`;
 
@@ -1169,8 +1180,9 @@ const globaux=(m.signaux_globaux||[]);
 const globalHtml=`<section class="signal-global"><h3>🌐 Signaux globaux du match</h3><div class="signal-ligne">${globaux.map(x=>`<span class="signal-puce">${x.emoji} ${x.texte}</span>`).join('')||'<span class="meta">Pas d’alerte globale particulière.</span>'}</div></section>`;
 $('d').innerHTML=`
 ${globalHtml}
-${signauxEquipe(h.nom,m.signaux_h,m.buts_h)}
-${signauxEquipe(a.nom,m.signaux_a,m.buts_a)}
+${signauxEquipe(h,m.signaux_h,m.buts_h)}
+${signauxEquipe(a,m.signaux_a,m.buts_a)}
+<div class="match-ident"><span>${ident(h)}</span><b>VS</b><span>${ident(a)}</span><small>${m.quand}</small></div>
 <div class="card"><div class="rep ${e?'oui':''}"><b>${e?'Plus reposé : '+(e>0?h:a).nom+' (+'+Math.abs(e)+' j)':'Repos égal'}</b> — ${h.nom} : ${h.repos} j, ${a.nom} : ${a.repos} j</div>
 <table>${l('',h.nom+' (dom.)',a.nom+' (ext.)')}
 ${l('Facteur lieu (auto)',`×${String(h.coeff).replace('.',',')} <small class="meta">(${h.coeff_mode})</small>`,`×${String(a.coeff).replace('.',',')} <small class="meta">(${a.coeff_mode})</small>`)}
