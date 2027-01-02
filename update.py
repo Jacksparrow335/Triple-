@@ -183,7 +183,7 @@ def charger_social_local():
     manuelles = lire("social_feeds.json")
 
     resultat = {}
-    for source in (referentiel, auto, manuelles):
+    for source_index, source in enumerate((referentiel, auto, manuelles)):
         for equipe, entrees in source.items():
             if not isinstance(entrees, list):
                 continue
@@ -191,11 +191,24 @@ def charger_social_local():
             for entree in entrees:
                 if not isinstance(entree, dict):
                     continue
+                entree = dict(entree)
                 texte = str(entree.get("texte", "")).strip()
                 # Les lignes INFO NHL sont seulement des liens de référence,
                 # pas des nouvelles : les liens officiels sont déjà dans la fiche.
                 if not texte or texte.startswith("Référentiel officiel"):
                     continue
+                # Le fichier historique contient des annonces sans URL directe.
+                # On les conserve, mais elles ne peuvent pas devenir des faits confirmés.
+                if source_index == 0:
+                    entree["statut_source"] = entree.get("statut", "INCONNU")
+                    entree["statut"] = "INCONNU"
+                    entree["non_confirme"] = True
+                    entree["texte"] = "À vérifier — " + texte
+                    entree["source"] = (
+                        "Référentiel local non recoupé (source déclarée : "
+                        + str(entree.get("source", "non précisée")) + ")"
+                    )
+                    texte = entree["texte"]
                 cle = (
                     texte.casefold(),
                     str(entree.get("url", "")).strip(),
@@ -632,7 +645,7 @@ def actualites_match_nhl(g, social_data):
         equipes_article = entree.get("equipes", [])
         texte_article = str(entree.get("texte", "")).casefold()
         texte_original = str(entree.get("texte_en", entree.get("texte", ""))).casefold()
-        if any(t in equipes_article for t in abbrevs) or "status report" in texte_original or "rapport de statut" in texte_article:
+        if any(t in equipes_article for t in abbrevs):
             items.append({
                 "statut": entree.get("statut", "INCONNU"), "texte": entree.get("texte", ""),
                 "texte_en": entree.get("texte_en", entree.get("texte", "")),
@@ -907,11 +920,13 @@ def detail(t, g, passes, infos_match):
     texte_match = "\n".join(
         x.get("texte_en", "") + "\n" + x.get("texte", "")
         for x in infos_match
+        if x.get("statut") in ("CONFIRMÉ", "PROBABLE")
     )
     texte_global_nhl = "\n".join(donnees_nhl[0]) if donnees_nhl[0] else ""
     texte_social_equipe = "\n".join(
         (x.get("texte") or "") for x in social_data.get(t, [])
-        if not (x.get("texte") or "").startswith("Référentiel officiel")
+        if not x.get("non_confirme")
+        and not (x.get("texte") or "").startswith("Référentiel officiel")
     )
 
     # Fusionne les gardiens du dernier match avec le roster actuel NHL.
