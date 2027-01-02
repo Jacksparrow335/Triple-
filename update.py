@@ -1054,8 +1054,24 @@ def detail(t, g, passes, infos_match):
         datetime.fromisoformat(g["startTimeUTC"].replace("Z", "+00:00")).timestamp()
         - time.time() < 5400
     )
-    actuel = equipe(box(g["id"]), t)[0] if proche else {}
-    compo = actuel if actuel.get("forwards") else dernier
+    # Une feuille n'est dite officielle que lorsque NHL passe le match en PRE
+    # (échauffement) ou en jeu, et que l'effectif de match est suffisamment complet.
+    etat_match = str(g.get("gameState", "")).upper()
+    box_actuel = box(g["id"]) if proche and etat_match in ("PRE", "LIVE", "CRIT") else {}
+    actuel = equipe(box_actuel, t)[0] if box_actuel else {}
+    joueurs_actuels = actuel.get("forwards", []) and actuel.get("defense", [])
+    gardiens_actuels = actuel.get("goalies", [])
+    officielle_match = bool(
+        etat_match in ("PRE", "LIVE", "CRIT")
+        and len(actuel.get("forwards", [])) >= 10
+        and len(actuel.get("defense", [])) >= 5
+        and len(gardiens_actuels) >= 1
+    )
+    compo = actuel if officielle_match else dernier
+    heure_composition = (
+        datetime.now(ZoneInfo("Europe/Paris")).strftime("%H:%M")
+        if officielle_match else None
+    )
     hier = passes and (
         date.fromisoformat(g["gameDate"])
         - date.fromisoformat(passes[-1]["gameDate"])
@@ -1295,7 +1311,10 @@ def detail(t, g, passes, infos_match):
         "gk_absent": gk_absent,
         "fiches": fiches,
         "compo": joueurs,
-        "officielle": compo is actuel and bool(actuel),
+        "officielle": officielle_match,
+        "compo_statut": "OFFICIELLE" if officielle_match else "PROVISOIRE",
+        "compo_source": "Feuille de match NHL" if officielle_match else "Dernier match connu (base indicative)",
+        "compo_heure": heure_composition,
         "tp": moyenne([r[1] for r in recents]),
         "tc": moyenne([r[2] for r in recents]),
         "social": SOCIAL_TEAMS.get(t, {}),
@@ -1579,6 +1598,8 @@ for g in avenir:
 
     matchs.append({
         "quand": heure.strftime("%d/%m %H:%M"),
+        "phase_prono": "FINAL" if fh.get("officielle") and fa.get("officielle") else ("PARTIEL" if fh.get("officielle") or fa.get("officielle") else "PROVISOIRE"),
+        "heure_calcul": datetime.now(ZoneInfo("Europe/Paris")).strftime("%H:%M"),
         "signaux_h": signaux_h,
         "signaux_a": signaux_a,
         "signaux_globaux": signaux_globaux,
@@ -1799,7 +1820,7 @@ const adverses=(h,a)=>`<div class="card discret"><details><summary>Espace discre
 [a,h].map(t=>`<div><p><b>${t.nom}</b></p>`+t.buteurs.slice(0,4).map(b=>`<div class="rep"><div class="player">${avatar(b.photo,b.nom)}<div><b>${b.nom}</b> · ${b.chance} % (${b.tirs} tirs/m)</div></div></div>`).join('')+`</div>`).join('')+`</div></details></div>`;
 
 const signauxEquipe=(t,items,buts)=>`<div class="signal-equipe"><b>🏒 ${ident(t)} — indicateurs de l'équipe</b><div class="signal-ligne">${(items||[]).map(x=>`<span class="signal-puce" title="${x.texte}">${x.emoji} ${x.texte}</span>`).join('')||'<span class="meta">Aucun signal particulier détecté.</span>'}${buts!==null&&buts!==undefined?`<span class="signal-puce"><strong>🥅 ${Number(buts).toFixed(1).replace('.',',')} buts estimés</strong></span>`:''}</div></div>`;
-const compo=t=>`<div class="card"><h3>${t.officielle?'Composition publiée':'Composition probable'} ${ident(t)}</h3><p class="meta">${t.officielle?'':'Joueurs du dernier match, '}classés par temps de jeu.</p><div class="g">${t.compo.forwards.map(n=>`<span>${n}</span>`).join('')}</div><p><b>Défense</b></p><div class="g">${t.compo.defense.map(n=>`<span>${n}</span>`).join('')}</div><div class="links" style="margin-top:8px"><a href="${t.social.x||'#'}" target="_blank" rel="noopener">X officiel ${t.nom}</a><a href="${t.social.web||'#'}" target="_blank" rel="noopener">Site officiel ${t.nom}</a></div></div>`;
+const compo=t=>`<div class="card"><h3>${t.officielle?'Composition officielle (effectif de match)':'Base provisoire'} ${ident(t)}</h3><p class="meta">${t.officielle?'Feuille NHL disponible':'Dernier effectif de match connu : ce n’est pas une composition probable confirmée.'}${t.compo_heure?' · Vérifiée à '+t.compo_heure:''}</p><div class="g">${t.compo.forwards.map(n=>`<span>${n}</span>`).join('')}</div><p><b>Défense</b></p><div class="g">${t.compo.defense.map(n=>`<span>${n}</span>`).join('')}</div><div class="links" style="margin-top:8px"><a href="${t.social.x||'#'}" target="_blank" rel="noopener">X officiel ${t.nom}</a><a href="${t.social.web||'#'}" target="_blank" rel="noopener">Site officiel ${t.nom}</a></div></div>`;
 
 const infos=d=>{
  const importance=x=>{
@@ -1846,6 +1867,7 @@ const globalHtml='<section class="signal-global"><h3>🌐 Signaux du match et de
 $('d').innerHTML=`
 <div class="dashboard-grid">${globalHtml}${classementHtml()}</div>
 <div class="match-ident"><span>${ident(h)}</span><b>VS</b><span>${ident(a)}</span><small>${m.quand}</small></div>
+<div class="card"><h3>${m.phase_prono==='FINAL'?'📋 Pronostic actualisé — compositions officielles':'⏳ Pronostic provisoire — en attente des compositions officielles'}</h3><p class="meta">${m.phase_prono==='FINAL'?'Les feuilles de match NHL des deux équipes sont disponibles ; les gardiens et les effectifs ont été réévalués.':'Les compositions officielles ne sont pas encore disponibles pour les deux équipes. Le calcul sera actualisé automatiquement à la prochaine mise à jour.'} Calcul effectué à ${m.heure_calcul} (heure de Paris).${m.phase_prono==='PARTIEL'?' Une seule équipe a publié son effectif officiel pour le moment.':''}</p></div>
 <div class="card"><h3>Indice de fiabilité des données : ${m.indice_confiance??0}/100</h3><p class="meta">Indice de couverture des données disponibles, pas une probabilité que le pronostic soit juste. Il tient compte de l’historique, des statistiques gardiens, des unités spéciales et des informations recoupées.</p></div>
 <div class="card"><h3>🛌 Récupération et rythme</h3><div class="info-grid">
 <div class="info-tile ${h.repos>a.repos?"repos-avantage":""}"><b>${ident(h)}</b><span class="repos-nombre">${h.repos} jour(s)</span><br><b>de repos</b><br><strong>${reposTexte(h)}</strong><small>Attaque ×${String(h.repos_bonus??1).replace('.',',')} · Défense ×${String(h.repos_defense??1).replace('.',',')}</small></div>
