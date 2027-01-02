@@ -1707,6 +1707,7 @@ header h1{margin:0 0 6px;font-size:26px;display:flex;align-items:center;gap:10px
 .meta{color:var(--muted);font-size:13px;margin:4px 0}
 .legende{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--muted)}
 .bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.sports-nav{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 4px}.sports-nav button{border:1px solid var(--border);border-radius:8px;padding:9px 14px;background:var(--card);color:var(--ink);font-weight:700;cursor:pointer}.sports-nav button[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--card) 88%,var(--accent) 12%)}
 select,input{font-size:15px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--ink)}
 select{flex:1;min-width:260px}
 .grid2{display:grid;grid-template-columns:1fr;gap:14px;margin-top:14px}
@@ -1771,9 +1772,11 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
     <span>🧤 Meilleur gardien incertain/absent</span>
   </div>
   <div class="bar"><select id="m" aria-label="Choisir un match"></select></div>
+  <nav class="sports-nav" aria-label="Choisir un sport"><button id="sport-nhl" type="button" aria-pressed="true">🏒 NHL</button><button id="sport-foot" type="button" aria-pressed="false">⚽ Football</button><button id="sport-tennis" type="button" aria-pressed="false">🎾 Tennis</button></nav>
   <p class="meta">Choisis directement un match dans la liste ci-dessus. Le classement est indépendant.</p>
 </header>
 <div id="d"></div>
+<div id="sport-other" hidden></div>
 <footer>
   Estimations indicatives, jamais des certitudes. Les liens officiels des 32 équipes sont disponibles. Réseaux officiels NHL : <a href="https://x.com/LNH_FR" target="_blank" rel="noopener">X / LNH</a> · <a href="https://www.instagram.com/nhl/" target="_blank" rel="noopener">Instagram NHL</a> · <a href="https://www.youtube.com/@NHL" target="_blank" rel="noopener">YouTube NHL</a> · Sources complémentaires : <a href="https://www.cbssports.com/nhl/injuries/daily/" target="_blank" rel="noopener">CBS Sports (absences à recouper)</a> · <a href="https://www.dailyfaceoff.com/starting-goalies" target="_blank" rel="noopener">Daily Faceoff (gardiens probables)</a> · <a href="https://www.sportsnet.ca/hockey/nhl/" target="_blank" rel="noopener">Sportsnet</a>. Les publications sociales ne sont intégrées que lorsqu’elles sont réellement récupérées dans les fichiers de sources. Une absence sans motif publié reste indiquée « raison non communiquée ». Les buts incluent la prolongation et les tirs au but. Buts attendus : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
   __SOURCES__
@@ -1912,8 +1915,24 @@ return `<p style="margin:4px 0"><b>${n} : ${Math.round(p*100)} %</b>, cote juste
 ['c0','c1','c2'].forEach(i=>{$(i).oninput=calc});
 calc();
 }
+function choisirSport(sport){
+  const nhl=sport==='nhl';
+  $('d').hidden=!nhl;
+  $('m').parentElement.hidden=!nhl;
+  $('sport-other').hidden=nhl;
+  ['nhl','foot','tennis'].forEach(x=>$('sport-'+x).setAttribute('aria-pressed',String(x===sport)));
+  if(sport==='foot'){
+    $('sport-other').innerHTML=`<section class="card"><h2>⚽ Football — Ligue 1</h2><p class="meta">Première compétition activée : Ligue 1 McDonald's (saison 2026/2027).</p><p>Je prépare l'intégration des données de championnat à partir des publications officielles de la LFP. Les statistiques ne seront affichées qu'après vérification de leur récupération et de leur fraîcheur.</p><div class="links"><a href="https://ligue1.com/fr/calendar/ligue1" target="_blank" rel="noopener">Calendrier officiel LFP</a><a href="https://ligue1.com/fr/competitions/ligue1mcdonalds/standings" target="_blank" rel="noopener">Classement officiel LFP</a><a href="https://ligue1.com/fr/competitions/ligue1mcdonalds/results" target="_blank" rel="noopener">Résultats officiels LFP</a></div><p class="meta">À intégrer ensuite : forme sur 5 matchs, buts pour/contre, domicile/extérieur, confrontations, probabilités 1N2, over/under, BTTS et xG. Blessures et compositions uniquement si une source gratuite fiable les publie.</p></section>`;
+  } else if(sport==='tennis'){
+    $('sport-other').innerHTML=`<section class="card"><h2>🎾 Tennis</h2><p>Le troisième sport est sélectionné. Le module tennis sera ajouté avec les calendriers, résultats, classements et statistiques des joueurs issus de sources officielles gratuites.</p><div class="links"><a href="https://www.atptour.com/" target="_blank" rel="noopener">ATP Tour officiel</a><a href="https://www.wtatennis.com/" target="_blank" rel="noopener">WTA officiel</a><a href="https://www.itftennis.com/" target="_blank" rel="noopener">ITF officiel</a></div><p class="meta">Aucun pronostic ni résultat n'est simulé tant que les données officielles ne sont pas intégrées.</p></section>`;
+  }
+}
+$('sport-nhl').onclick=()=>choisirSport('nhl');
+$('sport-foot').onclick=()=>choisirSport('foot');
+$('sport-tennis').onclick=()=>choisirSport('tennis');
 $('m').onchange=voir;
 voir();
+
 </script></body></html>"""
 
 
