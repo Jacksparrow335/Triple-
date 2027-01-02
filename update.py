@@ -361,7 +361,8 @@ def collecter_actualites_equipes(matchs_a_venir):
                 date_source = traduire_fr(date_match.group(0)) if date_match else "Date non indiquée"
                 entrees.append({
                     "statut": classer_info_nhl(titre),
-                    "texte": titre,
+                    "texte": traduire_fr(titre),
+                    "texte_en": titre,
                     "source": f"Site officiel NHL — {equipe}",
                     "date": date_source,
                     "url": lien
@@ -486,20 +487,43 @@ def classer_info_nhl(texte):
 
 
 def traduire_fr(texte):
+    """Traduit les informations NHL en français sans jamais perdre le texte source."""
     if not texte:
         return texte
+    original = " ".join(str(texte).split())
     try:
         url = (
             "https://translate.googleapis.com/translate_a/single"
-            "?client=gtx&sl=en&tl=fr&dt=t&q=" + quote(texte)
+            "?client=gtx&sl=auto&tl=fr&dt=t&q=" + quote(original)
         )
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=10) as r:
+        req = urllib.request.Request(
+            url, headers={"User-Agent": "Mozilla/5.0 (compatible; TripleNHL/2.3)"}
+        )
+        with urllib.request.urlopen(req, timeout=12) as r:
             data = json.load(r)
-        return "".join(seg[0] for seg in data[0] if seg[0])
-    except Exception:
-        # Ne jamais afficher silencieusement une phrase anglaise comme si le site était en français.
-        return "Publication originale en anglais (traduction momentanément indisponible)."
+        traduit = "".join(
+            segment[0] for segment in data[0]
+            if isinstance(segment, list) and segment and segment[0]
+        ).strip()
+        if not traduit or traduit.casefold() == original.casefold():
+            raise ValueError("Traduction vide ou identique au texte source")
+
+        # Vocabulaire hockey : formulations françaises stables pour les termes fréquents.
+        corrections = (
+            (r"\bjour après jour\b", "au jour le jour"),
+            (r"\bdécision au moment du match\b", "décision juste avant le match"),
+            (r"\bdécision au moment de la partie\b", "décision juste avant le match"),
+            (r"\bliste des blessés à long terme\b", "liste des blessés longue durée"),
+            (r"\bblessure du bas du corps\b", "blessure au bas du corps"),
+            (r"\bblessure du haut du corps\b", "blessure au haut du corps"),
+        )
+        for motif, remplacement in corrections:
+            traduit = re.sub(motif, remplacement, traduit, flags=re.IGNORECASE)
+        return traduit
+    except Exception as e:
+        print("Traduction automatique indisponible :", e)
+        # Le texte original reste visible et est clairement identifié comme non traduit.
+        return "Traduction indisponible — texte original : " + original
 
 
 def extraire_raison_absence(texte, nom_gardien, equipe_abbrev=None, prenom_complet=None):
