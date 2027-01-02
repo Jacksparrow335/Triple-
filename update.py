@@ -5,8 +5,9 @@ import math
 import os
 import re
 import time
+import xml.etree.ElementTree as ET
 import urllib.request
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, urljoin, urlencode
 from html.parser import HTMLParser
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -742,6 +743,76 @@ def actualites_match_nhl(g, social_data):
     return items
 
 
+def collecter_youtube_nhl(matchs_a_venir):
+    """Lit le flux RSS public de la chaîne YouTube officielle NHL."""
+    url = "https://www.youtube.com/feeds/videos.xml?channel_id=UCqFMzb-4AUf6WAIbl132QKA"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "TripleNHL/2.3"})
+        with urllib.request.urlopen(req, timeout=18) as reponse:
+            racine = ET.fromstring(reponse.read())
+        ns = {"a": "http://www.w3.org/2005/Atom"}
+        equipes = sorted({g[c]["abbrev"] for g in matchs_a_venir for c in ("homeTeam", "awayTeam")})
+        resultat, vus = [], set()
+        for entree in racine.findall("a:entry", ns):
+            titre = (entree.findtext("a:title", default="", namespaces=ns) or "").strip()
+            lien_el = entree.find("a:link", ns)
+            lien = lien_el.get("href", "") if lien_el is not None else ""
+            publie = entree.findtext("a:published", default="", namespaces=ns)
+            if not titre or not lien or lien in vus:
+                continue
+            vus.add(lien)
+            titre_min = titre.casefold()
+            concerne = [e for e in equipes if any(n.casefold() in titre_min for n in TEAM_NAMES.get(e, ()) if len(n) > 3)]
+            if not concerne:
+                continue
+            resultat.append({
+                "statut": "INCONNU", "texte": "Vidéo officielle NHL : " + traduire_fr(titre),
+                "texte_en": titre, "source": "Chaîne YouTube officielle NHL (flux public)",
+                "date": publie[:10] if publie else "Date non indiquée", "url": lien, "equipes": concerne
+            })
+            if len(resultat) >= 12:
+                break
+        print(f"Flux YouTube officiel NHL : {len(resultat)} vidéos liées aux équipes à venir")
+        return resultat
+    except Exception as e:
+        print("Flux YouTube officiel NHL indisponible :", e)
+        return []
+
+
+def charger_stats_speciales():
+    """Récupère powerplay et penalty kill depuis le service public de statistiques NHL."""
+    maintenant = datetime.now(ZoneInfo("America/New_York"))
+    debut = maintenant.year if maintenant.month >= 7 else maintenant.year - 1
+    saison = int(f"{debut}{debut + 1}")
+    params = {
+        "isAggregate": "false", "isGame": "false", "start": 0, "limit": 50,
+        "factCayenneExp": "gamesPlayed>=1",
+        "cayenneExp": f"gameTypeId=2 and seasonId={saison}"
+    }
+    url = "https://api.nhle.com/stats/rest/en/team/summary?" + urlencode(params)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "TripleNHL/2.3"})
+        with urllib.request.urlopen(req, timeout=25) as reponse:
+            payload = json.loads(reponse.read().decode("utf-8"))
+        resultat = {}
+        for ligne in payload.get("data", []):
+            equipe = ligne.get("teamAbbrev") or ligne.get("team_abbrev")
+            pp = ligne.get("powerPlayPct", ligne.get("powerPlayPercentage"))
+            pk = ligne.get("penaltyKillPct", ligne.get("penaltyKillPercentage"))
+            if equipe and pp is not None and pk is not None:
+                pp, pk = float(pp), float(pk)
+                resultat[equipe] = {
+                    "pp": pp / 100 if pp > 1 else pp,
+                    "pk": pk / 100 if pk > 1 else pk,
+                    "matchs": int(ligne.get("gamesPlayed", 0)), "saison": saison
+                }
+        print(f"Statistiques spéciales NHL : {len(resultat)} équipes chargées")
+        return resultat
+    except Exception as e:
+        print("Statistiques powerplay/penalty kill indisponibles :", e)
+        return {}
+
+
 def get(path):
     for essai in range(3):
         try:
@@ -753,6 +824,8 @@ def get(path):
                 raise
             time.sleep(5)
 
+
+stats_speciales = charger_stats_speciales()
 
 games, stats_g, anciens = {}, {}, {}
 ids_equipe = {}
@@ -830,6 +903,7 @@ donnees_nhl = infos_nhl_officielles()
 social_data = charger_social_local()
 # Sources officielles : NHL.com et pages d'actualités des clubs.
 social_data.setdefault("NHL", []).extend(collecter_actualites_nhl(avenir))
+social_data.setdefault("NHL", []).extend(collecter_youtube_nhl(avenir))
 actualites_equipes = collecter_actualites_equipes(avenir)
 for equipe, entrees in actualites_equipes.items():
     social_data.setdefault(equipe, []).extend(entrees)
@@ -1177,7 +1251,8 @@ def detail(t, g, passes, infos_match):
         "officielle": compo is actuel and bool(actuel),
         "tp": moyenne([r[1] for r in recents]),
         "tc": moyenne([r[2] for r in recents]),
-        "social": SOCIAL_TEAMS.get(t, {})
+        "social": SOCIAL_TEAMS.get(t, {}),
+        "special": stats_speciales.get(t)
     }
 
 
@@ -1348,6 +1423,21 @@ for g in avenir:
         base_h = ((mh(fh, "bp") + mh(fa, "bc")) / 2) * fh["coeff"]
         base_a = ((mh(fa, "bp") + mh(fh, "bc")) / 2) * fa["coeff"]
 
+        def facteur_speciales(attaque, defense):
+            sp_a, sp_d = attaque.get("special"), defense.get("special")
+            if not sp_a or not sp_d:
+                return 1.0
+            pp, pk = sp_a.get("pp"), sp_d.get("pk")
+            if pp is None or pk is None:
+                return 1.0
+            facteur = 1 + ((pp - 0.21) + (0.80 - pk)) * 0.22
+            return max(0.96, min(1.04, facteur))
+
+        special_h = facteur_speciales(fh, fa)
+        special_a = facteur_speciales(fa, fh)
+        base_h *= special_h
+        base_a *= special_a
+
         sv_a = sv_pondere(fa)
         sv_h = sv_pondere(fh)
         # Si aucune statistique fiable n'est disponible pour les gardiens probables,
@@ -1455,7 +1545,13 @@ for g in avenir:
         "volume_tirs": volume_tirs,
         "tirs_combines": tirs_combines,
         "fragile_gk": fragile_gk,
-        "gk_absent": fh["gk_absent"] or fa["gk_absent"]
+        "gk_absent": fh["gk_absent"] or fa["gk_absent"],
+        "indice_confiance": round(
+            35 * min(1, min((fh.get("saison") or {}).get("n", 0), (fa.get("saison") or {}).get("n", 0)) / 20)
+            + 25 * (sum(1 for equipe in (fh, fa) if any(f.get("sv") is not None for f in equipe.get("fiches", []))) / 2)
+            + 20 * (sum(1 for equipe in (fh, fa) if equipe.get("special")) / 2)
+            + 20 * min(1, sum(1 for info in infos_match if info.get("statut") in ("CONFIRMÉ", "PROBABLE")) / 4)
+        )
     })
 
 print(f"Diagnostic raisons gardiens trouvées : {raisons_trouvees}")
