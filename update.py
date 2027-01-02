@@ -788,15 +788,9 @@ def charger_stats_speciales():
     maintenant = datetime.now(ZoneInfo("America/New_York"))
     debut = maintenant.year if maintenant.month >= 7 else maintenant.year - 1
     saison = int(f"{debut}{debut + 1}")
-    params = {
-        "isAggregate": "false",
-        "isGame": "false",
-        "start": 0,
-        "limit": 50,
-        # Requête volontairement minimale : team/summary expose déjà
-        # powerPlayPct et penaltyKillPct. Pas de tri ni de filtre calculé.
-        "cayenneExp": f"gameTypeId=2 and seasonId={saison}"
-    }
+    # L'API Stats NHL accepte directement ce filtre Cayenne.
+    # On évite les paramètres secondaires qui peuvent provoquer un HTTP 400.
+    params = {"cayenneExp": f"seasonId={saison} and gameTypeId=2"}
     url = "https://api.nhle.com/stats/rest/en/team/summary?" + urlencode(params)
     try:
         req = urllib.request.Request(
@@ -1699,11 +1693,15 @@ def charger_football_ligue1():
     """Charge les résultats et le calendrier Ligue 1 depuis le flux public ESPN."""
     maintenant = datetime.now(ZoneInfo("Europe/Paris"))
     debut_saison = maintenant.year if maintenant.month >= 7 else maintenant.year - 1
-    periode = f"{debut_saison}0801-{debut_saison + 1}0630"
-    url = (
+    # ESPN rejette désormais les plages dates=DEBUT-FIN (HTTP 400).
+    # L'API accepte une année calendaire seule : on récupère les deux années
+    # de la saison puis on fusionne les événements par identifiant.
+    annees = (str(debut_saison), str(debut_saison + 1))
+    urls = [
         "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?"
-        + urlencode({"dates": periode, "limit": 500})
-    )
+        + urlencode({"dates": annee, "limit": 500})
+        for annee in annees
+    ]
 
     def entier(valeur):
         try:
@@ -1712,14 +1710,20 @@ def charger_football_ligue1():
             return None
 
     try:
-        req = urllib.request.Request(
-            url, headers={"User-Agent": "Mozilla/5.0 (compatible; TripleSports/1.0)"}
-        )
-        with urllib.request.urlopen(req, timeout=30) as reponse:
-            payload = json.loads(reponse.read().decode("utf-8"))
-        evenements = payload.get("events", [])
+        evenements_par_id = {}
+        for url in urls:
+            req = urllib.request.Request(
+                url, headers={"User-Agent": "TripleSports/1.0"}
+            )
+            with urllib.request.urlopen(req, timeout=30) as reponse:
+                payload = json.loads(reponse.read().decode("utf-8"))
+            for evenement in payload.get("events", []):
+                identifiant = str(evenement.get("id", ""))
+                if identifiant:
+                    evenements_par_id[identifiant] = evenement
+        evenements = list(evenements_par_id.values())
         if not evenements:
-            raise ValueError("Le flux ESPN n'a retourné aucun match.")
+            raise ValueError("ESPN n'a retourné aucun match sur les années demandées.")
 
         matchs_saison = []
         for evenement in evenements:
