@@ -2010,7 +2010,7 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
   <h1>Triplé Sports <span id="flags"></span></h1>
   <p class="meta">Mis à jour le __MAJ__ (heure de Paris)</p>
   <p class="meta"><b>__TEST__</b></p>
-  <div class="legende">
+  <div class="legende" id="nhlLegend">
     <span>🔥 Buts attendus ≥ 6,2</span>
     <span>🎯 Équipe estimée à ≥ 2,5 buts</span>
     <span>⚡ Gros volume de tirs (≥ 62/m)</span>
@@ -2029,13 +2029,11 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
     </select>
     <select id="m" aria-label="Choisir un match"></select>
   </div>
-  <nav class="sports-nav" aria-label="Choisir un sport"><button id="sport-nhl" type="button" aria-pressed="true">🏒 NHL</button><button id="sport-foot" type="button" aria-pressed="false">⚽ Football</button><button id="sport-tennis" type="button" aria-pressed="false">🎾 Tennis</button></nav>
-  <p class="meta">Choisis directement un match dans la liste ci-dessus. Le classement est indépendant.</p>
+    <p class="meta">Choisis directement un match dans la liste ci-dessus. Le classement est indépendant.</p>
 </header>
 <div id="d"></div>
 <div id="footballPanel" style="display:none"></div>
 <div id="tennisPanel" style="display:none" class="card"><h2>🎾 Tennis</h2><p>Le choix Tennis est ajouté. Le module de compétitions et de statistiques sera construit ensuite avec les circuits ATP et WTA et des sources gratuites vérifiables.</p></div>
-<div id="sport-other" hidden></div>
 <footer>
   Estimations indicatives, jamais des certitudes. Les liens officiels des 32 équipes sont disponibles. Réseaux officiels NHL : <a href="https://x.com/LNH_FR" target="_blank" rel="noopener">X / LNH</a> · <a href="https://www.instagram.com/nhl/" target="_blank" rel="noopener">Instagram NHL</a> · <a href="https://www.youtube.com/@NHL" target="_blank" rel="noopener">YouTube NHL</a> · Sources complémentaires : <a href="https://www.cbssports.com/nhl/injuries/daily/" target="_blank" rel="noopener">CBS Sports (absences à recouper)</a> · <a href="https://www.dailyfaceoff.com/starting-goalies" target="_blank" rel="noopener">Daily Faceoff (gardiens probables)</a> · <a href="https://www.sportsnet.ca/hockey/nhl/" target="_blank" rel="noopener">Sportsnet</a>. Les publications sociales ne sont intégrées que lorsqu’elles sont réellement récupérées dans les fichiers de sources. Une absence sans motif publié reste indiquée « raison non communiquée ». Les buts incluent la prolongation et les tirs au but. Buts attendus : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
   __SOURCES__
@@ -2174,24 +2172,55 @@ return `<p style="margin:4px 0"><b>${n} : ${Math.round(p*100)} %</b>, cote juste
 ['c0','c1','c2'].forEach(i=>{$(i).oninput=calc});
 calc();
 }
-function choisirSport(sport){
-  const nhl=sport==='nhl';
-  $('d').hidden=!nhl;
-  $('m').parentElement.hidden=!nhl;
-  $('sport-other').hidden=nhl;
-  ['nhl','foot','tennis'].forEach(x=>$('sport-'+x).setAttribute('aria-pressed',String(x===sport)));
-  if(sport==='foot'){
-    $('sport-other').innerHTML=`<section class="card"><h2>⚽ Football — Ligue 1</h2><p class="meta">Première compétition activée : Ligue 1 McDonald's (saison 2026/2027).</p><p>Je prépare l'intégration des données de championnat à partir des publications officielles de la LFP. Les statistiques ne seront affichées qu'après vérification de leur récupération et de leur fraîcheur.</p><div class="links"><a href="https://ligue1.com/fr/calendar/ligue1" target="_blank" rel="noopener">Calendrier officiel LFP</a><a href="https://ligue1.com/fr/competitions/ligue1mcdonalds/standings" target="_blank" rel="noopener">Classement officiel LFP</a><a href="https://ligue1.com/fr/competitions/ligue1mcdonalds/results" target="_blank" rel="noopener">Résultats officiels LFP</a></div><p class="meta">À intégrer ensuite : forme sur 5 matchs, buts pour/contre, domicile/extérieur, confrontations, probabilités 1N2, over/under, BTTS et xG. Blessures et compositions uniquement si une source gratuite fiable les publie.</p></section>`;
-  } else if(sport==='tennis'){
-    $('sport-other').innerHTML=`<section class="card"><h2>🎾 Tennis</h2><p>Le troisième sport est sélectionné. Le module tennis sera ajouté avec les calendriers, résultats, classements et statistiques des joueurs issus de sources officielles gratuites.</p><div class="links"><a href="https://www.atptour.com/" target="_blank" rel="noopener">ATP Tour officiel</a><a href="https://www.wtatennis.com/" target="_blank" rel="noopener">WTA officiel</a><a href="https://www.itftennis.com/" target="_blank" rel="noopener">ITF officiel</a></div><p class="meta">Aucun pronostic ni résultat n'est simulé tant que les données officielles ne sont pas intégrées.</p></section>`;
-  }
+function echapper(v){
+ return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-$('sport-nhl').onclick=()=>choisirSport('nhl');
-$('sport-foot').onclick=()=>choisirSport('foot');
-$('sport-tennis').onclick=()=>choisirSport('tennis');
+function renderFootball(){
+ const panel=$('footballPanel');
+ if(!FOOT||!FOOT.ok){
+  panel.innerHTML='<div class="card"><h2>⚽ Ligue 1 — données momentanément indisponibles</h2><p>La source gratuite n’a pas répondu correctement lors de cette mise à jour. Aucun pronostic ne sera inventé. Réessaie après la prochaine actualisation.</p><p><a href="https://ligue1.com/en/calendar/ligue1" target="_blank" rel="noopener">Calendrier officiel Ligue 1</a></p></div>';
+  return;
+ }
+ const matches=FOOT.matches||[], classement=FOOT.classement||[];
+ const lignes=classement.map(t=>'<tr><td>'+t.position+'</td><td><b>'+echapper(t.nom)+'</b></td><td>'+t.joues+'</td><td>'+t.victoires+'-'+t.nuls+'-'+t.defaites+'</td><td>'+t.bp+':'+t.bc+'</td><td>'+(t.diff>0?'+':'')+t.diff+'</td><td><b>'+t.points+'</b></td><td>'+echapper(t.forme||'-')+'</td></tr>').join('');
+ panel.innerHTML='<div class="card"><h2>⚽ Ligue 1 '+echapper(FOOT.saison||'')+'</h2><p class="meta">Données mises à jour : '+echapper(FOOT.maj||'non précisée')+' · Source : '+echapper(FOOT.source||'')+'</p><div class="bar"><select id="footballMatchSelect" aria-label="Choisir un match de Ligue 1">'+matches.map((m,i)=>'<option value="'+i+'">'+echapper(m.date)+' — '+echapper(m.home)+' - '+echapper(m.away)+'</option>').join('')+'</select></div>'+(matches.length?'':'<p>Aucun match dans les 7 prochains jours.</p>')+'</div>'+
+ '<div class="card"><h3>🏆 Classement Ligue 1</h3><div style="overflow-x:auto"><table><thead><tr><th>#</th><th>Équipe</th><th>J</th><th>V-N-D</th><th>BP:BC</th><th>Diff.</th><th>Pts</th><th>5 derniers</th></tr></thead><tbody>'+lignes+'</tbody></table></div></div><div id="footballMatchDetail"></div>'+
+ '<div class="card"><h3>Sources et limites</h3><p class="meta">Résultats et calendrier : ESPN (flux public). Vérification du calendrier et du classement : site officiel Ligue 1.</p><p><a href="'+echapper(FOOT.officiel_url)+'" target="_blank" rel="noopener">Ligue1.com — site officiel</a> · <a href="'+echapper(FOOT.source_url)+'" target="_blank" rel="noopener">ESPN — Ligue 1</a></p><p class="meta">Les xG, blessures, suspensions et compositions ne sont pas fournis par ce flux : ils restent indiqués comme indisponibles plutôt que supposés.</p></div>';
+ if(matches.length){
+  $('footballMatchSelect').addEventListener('change',e=>renderFootballMatch(Number(e.target.value)));
+  renderFootballMatch(0);
+ }
+}
+function renderFootballMatch(index){
+ const m=(FOOT.matches||[])[index];
+ if(!m){$('footballMatchDetail').innerHTML='';return;}
+ const pct=x=>Number(x||0).toFixed(1).replace('.',',')+' %';
+ const stats=(t,libelle,cote)=>'<div class="card"><h3>'+echapper(t.nom)+' — '+libelle+'</h3><p><b>Classement :</b> '+(t.position??'-')+' · <b>Points :</b> '+(t.points??'-')+' en '+(t.joues??0)+' matchs</p><p><b>Forme (5 derniers) :</b> '+echapper(t.forme||'-')+'</p><p><b>Buts :</b> '+(t.bp??'-')+' marqués · '+(t.bc??'-')+' encaissés</p><p><b>'+(cote==='dom'?'À domicile':'À l’extérieur')+' :</b> '+(t[cote]?.joues??0)+' matchs · '+(t[cote]?.bp??0)+' buts marqués · '+(t[cote]?.bc??0)+' encaissés</p><p><b>Clean sheets :</b> '+(t.clean??0)+' · <b>Matchs avec les deux équipes qui marquent :</b> '+(t.btts??0)+'</p></div>';
+ const h=m.home_stats||{},a=m.away_stats||{};
+ const h2h=(m.h2h||[]).length?m.h2h.map(x=>'<div class="rep"><small>'+echapper(x.date)+'</small><br><b>'+echapper(x.home)+' '+echapper(x.score)+' '+echapper(x.away)+'</b></div>').join(''):'<p class="meta">Aucune confrontation trouvée dans l’échantillon récupéré.</p>';
+ const pmax=Math.max(m.p_home,m.p_nul,m.p_away);
+ const alerte=pmax<48?'Affiche équilibrée selon les résultats disponibles.':m.p25>=62?'Potentiel de buts supérieur à la moyenne du modèle.':'Pas de signal statistique fort détecté.';
+ $('footballMatchDetail').innerHTML='<div class="card"><h3>📊 Analyse et pronostic — '+echapper(m.home)+' / '+echapper(m.away)+'</h3><p class="meta">Estimation statistique calculée à partir des résultats de la saison, avec lissage pour limiter les extrêmes. Ce n’est pas une certitude.</p><div class="grid2"><div class="info-tile"><b>⚽ Buts estimés — '+echapper(m.home)+'</b><h2>'+Number(m.buts_h).toFixed(2).replace('.',',')+'</h2></div><div class="info-tile"><b>⚽ Buts estimés — '+echapper(m.away)+'</b><h2>'+Number(m.buts_a).toFixed(2).replace('.',',')+'</h2></div></div><h3>Probabilités 1 / N / 2</h3><div class="grid2"><div class="rep"><b>'+echapper(m.home)+' — '+pct(m.p_home)+'</b></div><div class="rep"><b>Nul — '+pct(m.p_nul)+'</b></div><div class="rep"><b>'+echapper(m.away)+' — '+pct(m.p_away)+'</b></div></div><h3>Marchés statistiques</h3><div class="grid2"><div class="rep">Plus de 1,5 but : <b>'+pct(m.p15)+'</b></div><div class="rep">Plus de 2,5 buts : <b>'+pct(m.p25)+'</b></div><div class="rep">Les deux équipes marquent : <b>'+pct(m.btts)+'</b></div><div class="rep">xG : <b>indisponible</b></div></div><div class="info-tile"><b>⚡ Signal du match</b><p>'+alerte+'</p></div></div>'+
+ '<div class="grid2">'+stats(h,'Domicile','dom')+stats(a,'Extérieur','ext')+'</div><div class="card"><h3>🤝 Confrontations directes récentes</h3>'+h2h+'</div><div class="card"><h3>🚑 Blessures, suspensions et compositions</h3><p>Non disponibles de manière fiable dans le flux utilisé. Aucun joueur absent ni aucune composition ne sont affichés sans source vérifiable.</p><p><a href="'+echapper(FOOT.officiel_url)+'" target="_blank" rel="noopener">Consulter les informations officielles Ligue 1</a></p></div>';
+}
+function changerSport(){
+ const sport=$('sportSelect').value;
+ const nhl=sport==='nhl', football=sport==='football';
+ $('flags').style.display=nhl?'':'none';
+ $('nhlLegend').style.display=nhl?'':'none';
+ $('m').style.display=nhl?'':'none';
+ $('d').style.display=nhl?'':'none';
+ $('leagueSelect').style.display=football?'':'none';
+ $('footballPanel').style.display=football?'':'none';
+ $('tennisPanel').style.display=sport==='tennis'?'':'none';
+ if(football)renderFootball();
+}
+$('sportSelect').addEventListener('change',changerSport);
+$('leagueSelect').addEventListener('change',renderFootball);
 $('m').onchange=voir;
 voir();
 
+changerSport();
 </script></body></html>"""
 
 
