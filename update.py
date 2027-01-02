@@ -446,7 +446,8 @@ for t in TEAMS:
             })
             ids_equipe.setdefault(t, set()).add(pid)
     except Exception as e:
-        gardiens_equipe[t] = []        print(f"Effectif des gardiens indisponible pour {t} :", e)
+        gardiens_equipe[t] = []
+        print(f"Effectif des gardiens indisponible pour {t} :", e)
 
     time.sleep(0.5)
 
