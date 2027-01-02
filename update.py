@@ -119,40 +119,45 @@ class TexteNHL(HTMLParser):
 
 def infos_nhl_officielles():
     """Lit les compositions et le rapport de statut publiés par NHL.com."""
-    url = "https://www.nhl.com/news/nhl-lineup-projections-2026-27-season"
-    try:
-        req = urllib.request.Request(
-            url, headers={"User-Agent": "Mozilla/5.0 (compatible; TripleNHL/2.0)"}
-        )
-        with urllib.request.urlopen(req, timeout=25) as r:
-            html = r.read().decode("utf-8", errors="replace")
-        parser = TexteNHL()
-        parser.feed(html)
-        lignes = [" ".join(x.split()) for x in "\n".join(parser.parts).splitlines()]
-        lignes = [x for x in lignes if x]
-        resultats = {}
-        debuts = [i for i, x in enumerate(lignes) if " at " in x and "(" in x and ")" in x]
-        for n, debut in enumerate(debuts):
-            fin_bloc = debuts[n + 1] if n + 1 < len(debuts) else len(lignes)
-            bloc = lignes[debut:fin_bloc]
-            status_i = next((i for i, x in enumerate(bloc) if x.lower() == "status report"), None)
-            if status_i is None:
-                continue
-            paragraphes = []
-            for x in bloc[status_i + 1:]:
-                if x.lower() in ("fantasy coverage", "related content", "latest news"):
-                    break
-                if len(x) > 55:
-                    paragraphes.append(x)
-            if paragraphes:
-                resultats[debut] = paragraphes[:10]
-        date_source = next((x for x in lignes if re.fullmatch(
-            r"(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}", x
-        )), "Date non indiquée")
-        return lignes, resultats, date_source
-    except Exception as e:
-        print("Actualités NHL.com indisponibles :", e)
-        return [], {}, "Date non disponible"
+    urls = [
+        "https://www.nhl.com/news/nhl-lineup-projections-2026-27-season",
+        "https://www.nhl.com/news/nhl-lineup-projections-2026-2027-season",
+    ]
+    for url in urls:
+        try:
+            req = urllib.request.Request(
+                url, headers={"User-Agent": "Mozilla/5.0 (compatible; TripleNHL/2.2)"}
+            )
+            with urllib.request.urlopen(req, timeout=25) as r:
+                html = r.read().decode("utf-8", errors="replace")
+            parser = TexteNHL()
+            parser.feed(html)
+            lignes = [" ".join(x.split()) for x in "\n".join(parser.parts).splitlines()]
+            lignes = [x for x in lignes if x]
+            resultats = {}
+            debuts = [i for i, x in enumerate(lignes) if " at " in x and "(" in x and ")" in x]
+            for n, debut in enumerate(debuts):
+                fin_bloc = debuts[n + 1] if n + 1 < len(debuts) else len(lignes)
+                bloc = lignes[debut:fin_bloc]
+                status_i = next((i for i, x in enumerate(bloc) if "status" in x.lower()), None)
+                if status_i is None:
+                    continue
+                paragraphes = [
+                    x for x in bloc[status_i + 1:]
+                    if x.lower() not in ("fantasy coverage", "related content", "latest news")
+                    and len(x) > 35
+                ][:12]
+                if paragraphes:
+                    resultats[debut] = paragraphes
+            if lignes and resultats:
+                date_source = next((x for x in lignes if re.fullmatch(
+                    r"(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, \d{4}", x
+                )), "Date non indiquée")
+                print(f"NHL.com OK ({len(resultats)} blocs) : {url}")
+                return lignes, resultats, date_source
+        except Exception as e:
+            print("Actualités NHL.com indisponibles :", url, e)
+    return [], {}, "Date non disponible"
 
 
 def charger_social_local():
@@ -187,7 +192,6 @@ def classer_info_nhl(texte):
 
 
 def traduire_fr(texte):
-    """Traduit une phrase anglaise NHL.com en français (repli propre si échec)."""
     if not texte:
         return texte
     try:
@@ -204,12 +208,7 @@ def traduire_fr(texte):
 
 
 def extraire_raison_absence(texte, nom_gardien, equipe_abbrev=None, prenom_complet=None):
-    """Extrait la raison d'absence d'un gardien en limitant les homonymes NHL.
-
-    1) Priorité au nom complet ("Prénom Nom") si connu.
-    2) Si seul le nom de famille apparaît dans la phrase, exige un indice
-       d'équipe ou de poste (goalie/goaltender/netminder/gardien/start/backup).
-    """
+    """Extrait la raison d'absence d'un gardien en limitant les homonymes NHL."""
     if not texte or not nom_gardien:
         return None
 
@@ -222,13 +221,15 @@ def extraire_raison_absence(texte, nom_gardien, equipe_abbrev=None, prenom_compl
     mots_equipe = TEAM_NAMES.get(equipe_abbrev or "", ())
     mots_gardien = (
         "goalie", "goaltender", "netminder", "gardien", "backup",
-        "crease", "will start", "expected to start", "starter"
+        "crease", "will start", "expected to start", "starter", "ir", "injured"
     )
 
     motifs = [
         ("lower-body", "Blessure bas du corps"),
+        ("lower body", "Blessure bas du corps"),
         ("bas du corps", "Blessure bas du corps"),
         ("upper-body", "Blessure haut du corps"),
+        ("upper body", "Blessure haut du corps"),
         ("haut du corps", "Blessure haut du corps"),
         ("injured reserve", "Liste des blessés (IR)"),
         ("ltir", "Liste des blessés longue durée (LTIR)"),
@@ -255,7 +256,6 @@ def extraire_raison_absence(texte, nom_gardien, equipe_abbrev=None, prenom_compl
         if not (match_complet or match_famille):
             continue
 
-        # Anti-homonyme : si on n'a que le nom de famille, on vérifie le contexte
         if not match_complet:
             ctx_ok = any(m in p for m in mots_gardien) or any(m in p for m in mots_equipe)
             if not ctx_ok:
@@ -397,6 +397,59 @@ def stats(liste, t):
     }
 
 
+def coeff_lieu(t, home):
+    """Calcule automatiquement le multiplicateur domicile/extérieur sur une
+    saison glissante (saison actuelle + 2025-2026 si moins de 15 matchs au lieu).
+    Écarte la saison précédente s'il y a un gros écart (>= 0.75 but/match)."""
+    defaut = 1.05 if home else 0.95
+    actuels = [
+        x for x in joues
+        if t in (x["homeTeam"]["abbrev"], x["awayTeam"]["abbrev"])
+    ]
+    prec = [
+        x for x in anciens.values()
+        if x["gameState"] in ("OFF", "FINAL")
+        and t in (x["homeTeam"]["abbrev"], x["awayTeam"]["abbrev"])
+    ]
+    act_lieu = [x for x in actuels if side(x, t)[0] == home]
+    prec_lieu = [x for x in prec if side(x, t)[0] == home]
+
+    st_act = stats(actuels, t)
+    st_act_l = stats(act_lieu, t)
+    st_prec_l = stats(prec_lieu, t)
+
+    # Vérifier s'il y a un gros écart entre saison en cours et saison précédente
+    ecart_important = False
+    if st_act_l and st_prec_l and st_act_l["n"] >= 5:
+        if abs(st_act_l["bp"] - st_prec_l["bp"]) >= 0.75:
+            ecart_important = True
+
+    if st_act_l and st_act_l["n"] >= 15:
+        echantillon = actuels
+        ech_lieu = act_lieu
+        mode = "saison en cours"
+    elif ecart_important or not prec:
+        echantillon = actuels
+        ech_lieu = act_lieu
+        mode = "saison en cours (gros écart détecté)" if ecart_important else "saison en cours"
+    else:
+        echantillon = prec + actuels
+        ech_lieu = prec_lieu + act_lieu
+        mode = "saison glissante"
+
+    st_glob = stats(echantillon, t)
+    st_lieu = stats(ech_lieu, t)
+    if not st_glob or not st_lieu or st_glob["bp"] <= 0 or st_lieu["n"] < 3:
+        return defaut, "défaut"
+
+    ratio = st_lieu["bp"] / st_glob["bp"]
+    # Lissage progressif vers la moyenne NHL (defaut) selon la taille de l'échantillon
+    poids = min(1.0, st_lieu["n"] / 20.0)
+    coeff = poids * ratio + (1.0 - poids) * defaut
+    coeff = max(0.88, min(1.14, coeff))
+    return round(coeff, 3), mode
+
+
 cache = {}
 
 
@@ -439,12 +492,14 @@ def detail(t, g, passes, infos_match):
         - date.fromisoformat(passes[-1]["gameDate"])
     ).days == 1
 
-    # Texte élargi : infos du match (EN + FR) + ensemble des lignes NHL.com du jour
     texte_match = "\n".join(
         x.get("texte_en", "") + "\n" + x.get("texte", "")
         for x in infos_match
     )
     texte_global_nhl = "\n".join(donnees_nhl[0]) if donnees_nhl[0] else ""
+    texte_social_equipe = "\n".join(
+        x.get("texte", "") for x in social_data.get(t, [])
+    )
 
     fiches = []
     for p in compo.get("goalies", []):
@@ -471,9 +526,11 @@ def detail(t, g, passes, infos_match):
         ):
             poids *= 0.15
 
-        raison = extraire_raison_absence(texte_match, nom_g, t, prenom_complet)
-        if not raison and texte_global_nhl:
-            raison = extraire_raison_absence(texte_global_nhl, nom_g, t, prenom_complet)
+        raison = (
+            extraire_raison_absence(texte_match, nom_g, t, prenom_complet)
+            or extraire_raison_absence(texte_social_equipe, nom_g, t, prenom_complet)
+            or extraire_raison_absence(texte_global_nhl, nom_g, t, prenom_complet)
+        )
 
         fiches.append({
             "id": pid,
@@ -572,12 +629,14 @@ def detail(t, g, passes, infos_match):
             (f["chance"] for f in fiches if f["id"] == meilleur.get("playerId")),
             next((f["chance"] for f in fiches if f["nom"].endswith(nom)), 0)
         )
-        raison_meilleur = extraire_raison_absence(texte_match, nom, t, complet)
-        if not raison_meilleur and texte_global_nhl:
-            raison_meilleur = extraire_raison_absence(texte_global_nhl, nom, t, complet)
+        raison_meilleur = (
+            extraire_raison_absence(texte_match, nom, t, complet)
+            or extraire_raison_absence(texte_social_equipe, nom, t, complet)
+            or extraire_raison_absence(texte_global_nhl, nom, t, complet)
+        )
         if c < 50:
             gk_absent = True
-            motif_txt = f" Motif : {raison_meilleur}." if raison_meilleur else ""
+            motif_txt = f" Motif : {raison_meilleur}." if raison_meilleur else " Motif non publié par NHL.com."
             alerte = (
                 f"🧤 {nom}, meilleur % d'arrêts de l'équipe, "
                 f"risque de ne pas jouer (chance estimée {c} %).{motif_txt}"
@@ -622,9 +681,13 @@ def fiche(t, g, home, infos_match):
         - date.fromisoformat(avant[-1]["gameDate"])
     ).days - 1 if avant else 9
 
+    coeff, coeff_mode = coeff_lieu(t, home)
+
     return {
         "nom": t,
         "repos": repos,
+        "coeff": coeff,
+        "coeff_mode": coeff_mode,
         "saison": stats(passes, t),
         "cinq": stats(passes[-5:], t),
         "lieu": stats([x for x in passes if side(x, t)[0] == home], t),
@@ -632,7 +695,17 @@ def fiche(t, g, home, infos_match):
     }
 
 
+def sv_pondere(equipe_fiche):
+    total_sv, total_p = 0.0, 0.0
+    for f in equipe_fiche.get("fiches", []):
+        if f.get("sv") is not None and f.get("chance", 0) > 0:
+            total_sv += f["sv"] * f["chance"]
+            total_p += f["chance"]
+    return (total_sv / total_p) if total_p > 0 else 89.5
+
+
 matchs = []
+raisons_trouvees = 0
 for g in avenir:
     h, a = g["homeTeam"]["abbrev"], g["awayTeam"]["abbrev"]
     heure = datetime.fromisoformat(
@@ -678,13 +751,50 @@ for g in avenir:
     fh = fiche(h, g, True, infos_match)
     fa = fiche(a, g, False, infos_match)
 
+    raisons_trouvees += sum(1 for f in fh["fiches"] + fa["fiches"] if f.get("raison"))
+
+    buts_h = None
+    buts_a = None
+    h_plus25 = False
+    a_plus25 = False
+    buts_combines = None
     offensif = False
+
     if fh["saison"] and fa["saison"]:
-        total_buts_attendus = (
-            (fh["saison"]["bp"] + fa["saison"]["bc"]) / 2
-            + (fa["saison"]["bp"] + fh["saison"]["bc"]) / 2
-        )
-        offensif = total_buts_attendus >= 6.2
+        mh = lambda t, k: 0.75 * t["saison"][k] + 0.25 * t["cinq"][k]
+        base_h = ((mh(fh, "bp") + mh(fa, "bc")) / 2) * fh["coeff"]
+        base_a = ((mh(fa, "bp") + mh(fh, "bc")) / 2) * fa["coeff"]
+
+        sv_a = sv_pondere(fa)
+        sv_h = sv_pondere(fh)
+
+        if fh.get("tp") and fa.get("tc"):
+            tirs_h = (fh["tp"] + fa["tc"]) / 2
+            gk_h = tirs_h * (1 - sv_a / 100) * fh["coeff"]
+            buts_h = round(0.6 * base_h + 0.4 * gk_h, 2)
+        else:
+            buts_h = round(base_h, 2)
+
+        if fa.get("tp") and fh.get("tc"):
+            tirs_a = (fa["tp"] + fh["tc"]) / 2
+            gk_a = tirs_a * (1 - sv_h / 100) * fa["coeff"]
+            buts_a = round(0.6 * base_a + 0.4 * gk_a, 2)
+        else:
+            buts_a = round(base_a, 2)
+
+        h_plus25 = buts_h >= 2.5
+        a_plus25 = buts_a >= 2.5
+        buts_combines = round(buts_h + buts_a, 1)
+        offensif = buts_combines >= 6.2
+
+    tirs_combines = round((fh.get("tp") or 0) + (fa.get("tp") or 0), 1)
+    volume_tirs = tirs_combines >= 62.0
+
+    sv_vals = [
+        f["sv"] for f in (fh["fiches"] + fa["fiches"])
+        if f.get("sv") is not None and f.get("chance", 0) >= 30
+    ]
+    fragile_gk = (sum(sv_vals) / len(sv_vals) < 89.8) if sv_vals else False
 
     matchs.append({
         "quand": heure.strftime("%d/%m %H:%M"),
@@ -693,8 +803,18 @@ for g in avenir:
         "duels": duels,
         "infos": infos_match,
         "offensif": offensif,
+        "buts_combines": buts_combines,
+        "buts_h": buts_h,
+        "buts_a": buts_a,
+        "h_plus25": h_plus25,
+        "a_plus25": a_plus25,
+        "volume_tirs": volume_tirs,
+        "tirs_combines": tirs_combines,
+        "fragile_gk": fragile_gk,
         "gk_absent": fh["gk_absent"] or fa["gk_absent"]
     })
+
+print(f"Diagnostic raisons gardiens trouvées : {raisons_trouvees}")
 
 
 def proba(x, y):
@@ -757,6 +877,7 @@ body{font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;backgroun
 header{background:var(--card);border:1px solid var(--border);border-top:5px solid var(--accent);border-radius:12px;padding:16px 20px;margin-bottom:14px}
 header h1{margin:0 0 6px;font-size:26px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .meta{color:var(--muted);font-size:13px;margin:4px 0}
+.legende{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--muted)}
 .bar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:12px}
 select,input{font-size:15px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--ink)}
 select{flex:1;min-width:260px}
@@ -790,11 +911,18 @@ footer{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.5}
   <h1>Triplé NHL <span id="flags"></span></h1>
   <p class="meta">Mis à jour le __MAJ__ (heure de Paris)</p>
   <p class="meta"><b>__TEST__</b></p>
+  <div class="legende">
+    <span>🔥 Buts attendus ≥ 6,2</span>
+    <span>🎯 Équipe estimée à ≥ 2,5 buts</span>
+    <span>⚡ Gros volume de tirs (≥ 62/m)</span>
+    <span>🚨 Gardiens fragiles (&lt; 89,8 %)</span>
+    <span>🧤 Meilleur gardien incertain/absent</span>
+  </div>
   <div class="bar"><select id="m"></select></div>
 </header>
 <div id="d"></div>
 <footer>
-  Estimations indicatives, jamais des certitudes. Les informations d’effectif croisent le rapport NHL.com et les comptes officiels des 32 équipes lorsqu'ils sont fournis ; PROBABLE ne signifie pas confirmé et CONTRADICTOIRE signale un désaccord entre sources. Les buts incluent prolongation et tirs au but. Expected goals : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
+  Estimations indicatives, jamais des certitudes. L'avantage domicile/extérieur est calculé automatiquement sur une saison glissante (saison précédente écartée en cas de gros écart). Les informations d’effectif croisent NHL.com et les comptes officiels des 32 équipes lorsqu'ils sont fournis. 0 % de chance reste une estimation de titularisation. Les buts incluent prolongation et tirs au but. Expected goals : MoneyPuck.com. Paris réservés aux majeurs. Fixe une mise maximale. Joueurs Info Service : 09 74 75 13 13.
 </footer>
 </div>
 <script>
@@ -808,8 +936,10 @@ const badge=st=>{
 const avatar=(url,nom)=>url?`<img class="avatar" src="${url}" alt="${nom}" loading="lazy" onerror="this.style.display='none'">`:'';
 
 $('m').innerHTML=M.map((m,i)=>{
-  const f=(m.offensif?' 🔥':'')+(m.gk_absent?' 🧤':'');
-  return `<option value="${i}">${m.quand} : ${m.h.nom} - ${m.a.nom}${f}</option>`;
+  const f=(m.offensif?' 🔥':'')+(m.volume_tirs?' ⚡':'')+(m.fragile_gk?' 🚨':'')+(m.gk_absent?' 🧤':'');
+  const hNom=m.h.nom+(m.h_plus25?' 🎯':'');
+  const aNom=m.a.nom+(m.a_plus25?' 🎯':'');
+  return `<option value="${i}">${m.quand} : ${hNom} - ${aNom}${f}</option>`;
 }).join('');
 
 function pois(l){const p=[Math.exp(-l)];for(let i=1;i<=20;i++)p[i]=p[i-1]*l/i;return p}
@@ -833,11 +963,19 @@ const face=d=>`<div class="card"><h3>Face-à-face</h3>`+(d.map(x=>`<div class="r
 function voir(){
 const m=M[$('m').value];if(!m){$('d').textContent='Aucun match dans les 7 prochains jours.';return}
 const h=m.h,a=m.a,e=h.repos-a.repos;
-$('flags').innerHTML=(m.offensif?'<span class="badge b-prob">🔥 Potentiel offensif</span>':'')+(m.gk_absent?'<span class="badge b-cont">🧤 Meilleur gardien incertain/absent</span>':'');
+$('flags').innerHTML=[
+  m.offensif?`<span class="badge b-prob">🔥 Buts ~${m.buts_combines??'-'}</span>`:'',
+  m.h_plus25?`<span class="badge b-ok">🎯 ${h.nom} ~${m.buts_h} buts</span>`:'',
+  m.a_plus25?`<span class="badge b-ok">🎯 ${a.nom} ~${m.buts_a} buts</span>`:'',
+  m.volume_tirs?`<span class="badge b-info">⚡ Tirs ~${m.tirs_combines??'-'}</span>`:'',
+  m.fragile_gk?'<span class="badge b-cont">🚨 Gardiens fragiles</span>':'',
+  m.gk_absent?'<span class="badge b-cont">🧤 Meilleur gardien incertain/absent</span>':''
+].join('');
 const l=(t,x,y)=>`<tr><th>${t}</th><td>${x}</td><td>${y}</td></tr>`;
 $('d').innerHTML=`
 <div class="card"><div class="rep ${e?'oui':''}"><b>${e?'Plus reposé : '+(e>0?h:a).nom+' (+'+Math.abs(e)+' j)':'Repos égal'}</b> — ${h.nom} : ${h.repos} j, ${a.nom} : ${a.repos} j</div>
 <table>${l('',h.nom+' (dom.)',a.nom+' (ext.)')}
+${l('Facteur lieu (auto)',`×${String(h.coeff).replace('.',',')} <small class="meta">(${h.coeff_mode})</small>`,`×${String(a.coeff).replace('.',',')} <small class="meta">(${a.coeff_mode})</small>`)}
 ${l('Buts marqués, 5 derniers',s(h.cinq,'bp'),s(a.cinq,'bp'))}
 ${l('Buts encaissés, 5 derniers',s(h.cinq,'bc'),s(a.cinq,'bc'))}
 ${l('5 derniers',bilan(h.cinq),bilan(a.cinq))}
@@ -858,7 +996,7 @@ const calc=()=>{
 if(!h.saison||!a.saison)return;
 const moy=(t,k)=>.75*t.saison[k]+.25*t.cinq[k];
 let x=(moy(h,'bp')+moy(a,'bc'))/2,y=(moy(a,'bp')+moy(h,'bc'))/2;
-x*=1.05;y*=.95;
+x*=h.coeff;y*=a.coeff;
 if(h.tp&&a.tc)x=.7*x+.3*(h.tp+a.tc)/2*.105;
 if(a.tp&&h.tc)y=.7*y+.3*(a.tp+h.tc)/2*.105;
 const gar=t=>{let v=0,n=0;t.fiches.forEach(f=>{if(f.sv){v+=f.sv*f.chance;n+=f.chance}});return n?Math.min(1.15,Math.max(.85,1+.5*((100-v/n)/10.5-1))):1};
@@ -884,3 +1022,4 @@ with open("site/index.html", "w", encoding="utf-8") as f:
         .replace("__TEST__", test)
         .replace("__DATA__", json.dumps(matchs, ensure_ascii=False))
     )
+
